@@ -63,7 +63,8 @@ Signing: `build.sh` uses `SIGN_ID`, else a local identity named `x-shot Local Si
 macOS ties the screen-recording permission to the signature — with ad-hoc signing every rebuild counts as a new app,
 so a stable (even self-signed) identity saves re-granting it.
 
-Releases: pushing a tag `v*` builds the universal zip on GitHub Actions and attaches it to a release.
+Releases are built locally: `./build.sh release v0.2.0` makes the universal zip, tags the commit and publishes a
+GitHub release with the zip attached (needs `gh` and a clean working tree).
 
 Dev checks: `x-shot --render-test out.png` renders all annotation types; `x-shot --name-test a.png …` runs OCR + naming.
 

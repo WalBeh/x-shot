@@ -58,10 +58,24 @@ enum AINaming {
 @available(macOS 26.0, *)
 private enum OnDeviceNamer {
     static let instructions = """
-        Du benennst Screenshot-Dateien. Antworte ausschließlich mit 2 bis 5 Wörtern, die knapp beschreiben, \
-        worum es im Screenshot geht, zum Beispiel "Login Fehler 500" oder "Pricing Tabelle Entwurf". \
-        Verwende die Sprache des Inhalts. Keine Anführungszeichen, keine Satzzeichen, kein Datum, keinen App-Namen.
+        Du benennst Screenshot-Dateien nach ihrem inhaltlichen Thema. Leite es aus Fenstertitel und \
+        sichtbarem Text ab (der Text kann ein Ausschnitt sein) und erfinde nichts. Verwende die Sprache des Inhalts.
         """
+
+    /// Guided generation with a runtime schema (no @Generable macro, so it builds with the Command Line Tools).
+    static let schema: GenerationSchema? = {
+        let root = DynamicGenerationSchema(name: "ScreenshotName", properties: [
+            DynamicGenerationSchema.Property(
+                name: "topic",
+                description: "2 bis 5 Wörter, die das Thema nennen, ohne App-Namen, Datum oder Satzzeichen",
+                schema: DynamicGenerationSchema(type: String.self)),
+        ])
+        return try? GenerationSchema(root: root, dependencies: [])
+    }()
+
+    /// Meta answers about the image instead of its topic -> fall back to title / OCR.
+    static let metaWords = ["fehlt", "kein text", "keine text", "unbekannt", "nicht erkennbar", "unklar",
+                            "screenshot", "bildschirmfoto", "missing", "unknown", "no text"]
 
     static func topic(for c: ShotContext) async -> String? {
         var facts: [String] = []
@@ -74,12 +88,17 @@ private enum OnDeviceNamer {
 
         let session = LanguageModelSession(instructions: instructions)
         do {
+            guard let schema else { return nil }
             let response = try await session.respond(
-                to: facts.joined(separator: "\n"),
-                options: GenerationOptions(temperature: 0.2, maximumResponseTokens: 24))
-            let line = response.content.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+                to: facts.joined(separator: "\n"), schema: schema,
+                options: GenerationOptions(temperature: 0.2, maximumResponseTokens: 40))
+            let topic = try response.content.value(String.self, forProperty: "topic")
+            let line = topic.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
             let cleaned = line.trimmingCharacters(in: CharacterSet(charactersIn: "\"'„“”.:").union(.whitespaces))
-            return cleaned.isEmpty ? nil : cleaned
+            let lower = cleaned.lowercased()
+            guard !cleaned.isEmpty, cleaned.split(separator: " ").count <= 8,
+                  !metaWords.contains(where: lower.contains) else { return nil }
+            return cleaned
         } catch {
             NSLog("x-shot: on-device naming failed: \(error)")
             return nil

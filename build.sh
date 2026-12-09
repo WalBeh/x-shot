@@ -1,12 +1,20 @@
 #!/bin/bash
-# Build x-shot.app.  Usage: ./build.sh [install|dist]
-#   install -> copies the app to /Applications and starts it
-#   dist    -> universal (Apple silicon + Intel) build, zipped to build/x-shot.zip for other Macs
+# Build x-shot.app.  Usage: ./build.sh [install | dist | release vX.Y.Z]
+#   install         -> copies the app to /Applications and starts it
+#   dist            -> universal (Apple silicon + Intel) build, zipped to build/x-shot.zip for other Macs
+#   release vX.Y.Z  -> universal build, git tag, GitHub release with the zip (needs gh, clean tree)
 set -euo pipefail
 cd "$(dirname "$0")"
 
 MIN_MACOS=14.0   # oldest supported macOS (ScreenCaptureKit screenshots)
 MODE="${1:-}"
+VERSION=""
+if [[ "$MODE" == "release" ]]; then
+    VERSION="${2:-}"
+    [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "usage: ./build.sh release v1.2.3"; exit 1; }
+    [[ -z "$(git status --porcelain)" ]] || { echo "working tree not clean - commit first"; exit 1; }
+    git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null && { echo "tag $VERSION exists"; exit 1; }
+fi
 APP=build/x-shot.app
 BIN="$APP/Contents/MacOS/x-shot"
 rm -rf "$APP"
@@ -35,7 +43,7 @@ build_arch() { # $1 = arch, $2 = output
     swiftc "${FLAGS[@]}" -target "$1-apple-macosx$MIN_MACOS" Sources/XShot/*.swift -o "$2"
 }
 
-if [[ "$MODE" == "dist" ]]; then
+if [[ "$MODE" == "dist" || "$MODE" == "release" ]]; then
     build_arch arm64 build/x-shot-arm64
     build_arch x86_64 build/x-shot-x86_64
     lipo -create build/x-shot-arm64 build/x-shot-x86_64 -output "$BIN"
@@ -46,6 +54,10 @@ fi
 
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion $MIN_MACOS" "$APP/Contents/Info.plist"
+if [[ -n "$VERSION" ]]; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION#v}" "$APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(git rev-list --count HEAD)" "$APP/Contents/Info.plist"
+fi
 # A stable signing identity keeps the screen-recording permission across rebuilds
 # (ad-hoc signatures change with every build, so macOS treats each build as a new app).
 # Uses SIGN_ID, else the local "x-shot Local Signing" identity if present, else ad-hoc.
@@ -69,5 +81,14 @@ dist)
     rm -f build/x-shot.zip
     ditto -c -k --keepParent "$APP" build/x-shot.zip
     echo "Packaged build/x-shot.zip"
+    ;;
+release)
+    ZIP="build/x-shot-$VERSION-macos-universal.zip"
+    rm -f "$ZIP"
+    ditto -c -k --keepParent "$APP" "$ZIP"
+    git tag -a "$VERSION" -m "x-shot $VERSION"
+    git push origin "$VERSION"
+    gh release create "$VERSION" "$ZIP" --title "x-shot $VERSION" --generate-notes
+    echo "Released $VERSION"
     ;;
 esac
