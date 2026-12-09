@@ -1,0 +1,202 @@
+import AppKit
+
+/// Draws annotations. All drawing happens in image-pixel coordinates with a
+/// flipped (top-left origin) NSGraphicsContext — the same code serves the
+/// on-screen canvas and the exported PNG.
+enum Renderer {
+    static func fontSize(for size: CGFloat) -> CGFloat { 10 + size * 2.5 }
+    static func counterRadius(size: CGFloat, scale: CGFloat) -> CGFloat { (8 + size * 1.6) * scale }
+
+    static func textAttributes(size: CGFloat, scale: CGFloat, color: NSColor, outline: Bool) -> [NSAttributedString.Key: Any] {
+        var attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: fontSize(for: size) * scale, weight: .bold),
+            .foregroundColor: color,
+        ]
+        if outline {
+            attrs[.strokeColor] = color.contrasting
+            attrs[.strokeWidth] = 22.0 // positive = outline only, % of font size
+        }
+        return attrs
+    }
+
+    static func textBounds(_ s: String, at p: CGPoint, size: CGFloat, scale: CGFloat) -> CGRect {
+        let attrs = textAttributes(size: size, scale: scale, color: .black, outline: false)
+        return CGRect(origin: p, size: (s as NSString).size(withAttributes: attrs))
+    }
+
+    // MARK: Export
+
+    static func export(_ doc: ShotDocument) -> CGImage? {
+        let mark = doc.watermark ? Settings.watermarkText : ""
+        return export(image: doc.image, scale: doc.scale, annotations: doc.annotations,
+                      watermark: mark.isEmpty ? nil : mark)
+    }
+
+    static func export(image: CGImage, scale: CGFloat, annotations: [Annotation], watermark: String?) -> CGImage? {
+        let w = image.width, h = image.height
+        let space = image.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.translateBy(x: 0, y: CGFloat(h))
+        ctx.scaleBy(x: 1, y: -1)
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+        for a in annotations { draw(a, base: image, scale: scale) }
+        if let watermark { drawWatermark(watermark, imageSize: CGSize(width: w, height: h), scale: scale) }
+        NSGraphicsContext.restoreGraphicsState()
+        return ctx.makeImage()
+    }
+
+    // MARK: Annotations
+
+    static func draw(_ a: Annotation, base: CGImage, scale: CGFloat) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let w = a.size * scale
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+
+        func withShadow(_ body: () -> Void) {
+            ctx.setShadow(offset: CGSize(width: 0, height: -1.5 * scale), blur: 4 * scale,
+                          color: NSColor.black.withAlphaComponent(0.35).cgColor)
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+            body()
+            ctx.endTransparencyLayer()
+        }
+
+        a.color.setStroke()
+        a.color.setFill()
+
+        switch a.shape {
+        case let .arrow(s, e):
+            withShadow { drawArrow(from: s, to: e, width: w) }
+
+        case let .rect(r):
+            withShadow {
+                let p = NSBezierPath(roundedRect: r.standardized, xRadius: w * 0.8, yRadius: w * 0.8)
+                p.lineWidth = w
+                p.stroke()
+            }
+
+        case let .ellipse(r):
+            withShadow {
+                let p = NSBezierPath(ovalIn: r.standardized)
+                p.lineWidth = w
+                p.stroke()
+            }
+
+        case let .pen(points):
+            guard let first = points.first else { return }
+            withShadow {
+                let p = NSBezierPath()
+                p.move(to: first)
+                for pt in points.dropFirst() { p.line(to: pt) }
+                p.lineWidth = w
+                p.lineCapStyle = .round
+                p.lineJoinStyle = .round
+                p.stroke()
+            }
+
+        case let .highlight(r):
+            ctx.setBlendMode(.multiply)
+            a.color.withAlphaComponent(0.45).setFill()
+            NSBezierPath(rect: r.standardized).fill()
+
+        case let .pixelate(r):
+            pixelate(r, base: base, scale: scale, in: ctx)
+
+        case let .counter(n, c):
+            let radius = counterRadius(size: a.size, scale: scale)
+            withShadow {
+                NSBezierPath(ovalIn: CGRect(x: c.x - radius, y: c.y - radius, width: 2 * radius, height: 2 * radius)).fill()
+            }
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: radius * 1.15, weight: .bold),
+                .foregroundColor: a.color.contrasting,
+            ]
+            let label = "\(n)" as NSString
+            let size = label.size(withAttributes: attrs)
+            label.draw(at: CGPoint(x: c.x - size.width / 2, y: c.y - size.height / 2), withAttributes: attrs)
+
+        case let .text(s, p):
+            NSAttributedString(string: s, attributes: textAttributes(size: a.size, scale: scale, color: a.color, outline: true)).draw(at: p)
+            NSAttributedString(string: s, attributes: textAttributes(size: a.size, scale: scale, color: a.color, outline: false)).draw(at: p)
+        }
+    }
+
+    private static func drawArrow(from s: CGPoint, to e: CGPoint, width w: CGFloat) {
+        let dx = e.x - s.x, dy = e.y - s.y
+        let length = hypot(dx, dy)
+        guard length > 1 else { return }
+        let angle = atan2(dy, dx)
+        let head = min(max(w * 4, 10), length * 0.8)
+        let spread = CGFloat.pi / 7
+        let p1 = CGPoint(x: e.x - head * cos(angle - spread), y: e.y - head * sin(angle - spread))
+        let p2 = CGPoint(x: e.x - head * cos(angle + spread), y: e.y - head * sin(angle + spread))
+        let back = head * cos(spread) * 0.8
+        let shaftEnd = CGPoint(x: e.x - back * cos(angle), y: e.y - back * sin(angle))
+
+        let shaft = NSBezierPath()
+        shaft.move(to: s)
+        shaft.line(to: shaftEnd)
+        shaft.lineWidth = w
+        shaft.lineCapStyle = .round
+        shaft.stroke()
+
+        let tip = NSBezierPath()
+        tip.move(to: e)
+        tip.line(to: p1)
+        tip.line(to: p2)
+        tip.close()
+        tip.lineJoinStyle = .round
+        tip.lineWidth = max(1, w * 0.4)
+        tip.fill()
+        tip.stroke()
+    }
+
+    /// Real pixelation (downsample + nearest-neighbour upscale) — not reversible like a light blur.
+    private static func pixelate(_ r: CGRect, base: CGImage, scale: CGFloat, in ctx: CGContext) {
+        let rect = r.standardized.intersection(CGRect(x: 0, y: 0, width: base.width, height: base.height)).integral
+        guard rect.width >= 2, rect.height >= 2, let crop = base.cropping(to: rect) else { return }
+        let block = max(6, 8 * scale)
+        let tw = max(1, Int((rect.width / block).rounded(.up)))
+        let th = max(1, Int((rect.height / block).rounded(.up)))
+        guard let small = CGContext(data: nil, width: tw, height: th, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        small.interpolationQuality = .high
+        small.draw(crop, in: CGRect(x: 0, y: 0, width: tw, height: th))
+        guard let tiny = small.makeImage() else { return }
+        ctx.interpolationQuality = .none
+        drawUpright(tiny, in: rect, ctx: ctx)
+    }
+
+    /// Draws a CGImage the right way up into a flipped context.
+    static func drawUpright(_ image: CGImage, in r: CGRect, ctx: CGContext) {
+        ctx.saveGState()
+        ctx.translateBy(x: r.minX, y: r.maxY)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.draw(image, in: CGRect(origin: .zero, size: r.size))
+        ctx.restoreGState()
+    }
+
+    // MARK: Watermark
+
+    static func drawWatermark(_ text: String, imageSize: CGSize, scale: CGFloat) {
+        let fontSize = max(11 * scale, min(imageSize.width, imageSize.height) * 0.028)
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.55)
+        shadow.shadowBlurRadius = fontSize * 0.25
+        shadow.shadowOffset = .zero
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold),
+            .foregroundColor: NSColor.white.withAlphaComponent(0.8),
+            .shadow: shadow,
+        ]
+        let size = (text as NSString).size(withAttributes: attrs)
+        let margin = max(8 * scale, fontSize * 0.6)
+        let p = CGPoint(x: imageSize.width - size.width - margin, y: imageSize.height - size.height - margin)
+        (text as NSString).draw(at: p, withAttributes: attrs)
+    }
+}
