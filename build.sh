@@ -79,13 +79,13 @@ install)
     ;;
 dist)
     rm -f build/x-shot.zip
-    ditto -c -k --keepParent "$APP" build/x-shot.zip
+    ditto -c -k --norsrc --noextattr --noqtn --keepParent "$APP" build/x-shot.zip
     echo "Packaged build/x-shot.zip"
     ;;
 release)
     ZIP="build/x-shot-$VERSION-macos-universal.zip"
     rm -f "$ZIP"
-    ditto -c -k --keepParent "$APP" "$ZIP"
+    ditto -c -k --norsrc --noextattr --noqtn --keepParent "$APP" "$ZIP"
     git tag -a "$VERSION" -m "x-shot $VERSION"
     git push origin "$VERSION"
     gh release create "$VERSION" "$ZIP" --title "x-shot $VERSION" --generate-notes
