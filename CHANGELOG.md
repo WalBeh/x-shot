@@ -2,6 +2,13 @@
 
 All notable changes to x-shot. Versions follow [semantic versioning](https://semver.org).
 
+## [0.2.1] - 2026-12-10
+
+### Added
+- **Background for window captures:** the window sits on a gradient with margin and shadow, ready for sharing.
+  Switch it with the *Background* checkbox in the editor; the editor remembers your choice. The watermark goes on the
+  background.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added
@@ -32,5 +39,6 @@ First release.
   macOS 26.
 - Universal build (Apple silicon + Intel), macOS 14 or newer.
 
+[0.2.1]: https://github.com/WalBeh/x-shot/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/WalBeh/x-shot/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/WalBeh/x-shot/releases/tag/v0.1.0

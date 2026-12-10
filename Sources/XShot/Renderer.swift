@@ -28,8 +28,13 @@ enum Renderer {
 
     static func export(_ doc: ShotDocument) -> CGImage? {
         let mark = doc.watermark ? Settings.watermarkText : ""
-        return export(image: doc.image, scale: doc.scale, annotations: doc.annotations,
-                      watermark: mark.isEmpty ? nil : mark)
+        let watermark = mark.isEmpty ? nil : mark
+        guard doc.background else {
+            return export(image: doc.image, scale: doc.scale, annotations: doc.annotations, watermark: watermark)
+        }
+        // Annotate the window first, then place it on the backdrop; the watermark goes on the backdrop.
+        guard let window = export(image: doc.image, scale: doc.scale, annotations: doc.annotations, watermark: nil) else { return nil }
+        return Backdrop.compose(window, scale: doc.scale, watermark: watermark)
     }
 
     static func export(image: CGImage, scale: CGFloat, annotations: [Annotation], watermark: String?) -> CGImage? {
@@ -208,5 +213,48 @@ enum Renderer {
         let margin = max(8 * scale, fontSize * 0.6)
         let p = CGPoint(x: imageSize.width - size.width - margin, y: imageSize.height - size.height - margin)
         (text as NSString).draw(at: p, withAttributes: attrs)
+    }
+}
+
+/// Gradient backdrop with margin and a soft shadow behind a window capture, for sharing.
+enum Backdrop {
+    static let colors = [NSColor(srgbRed: 0.40, green: 0.53, blue: 0.96, alpha: 1),
+                         NSColor(srgbRed: 0.66, green: 0.47, blue: 0.93, alpha: 1)]
+
+    /// Margin in image pixels: generous, but not more than the window needs.
+    static func padding(for size: CGSize, scale: CGFloat) -> CGFloat {
+        max(40 * scale, min(size.width, size.height) * 0.08).rounded()
+    }
+
+    static func drawGradient(in rect: CGRect) {
+        NSGradient(colors: colors)?.draw(in: rect, angle: -35)
+    }
+
+    /// Shadow for the window drawn next; it follows the window's alpha, so rounded corners stay rounded.
+    static func setWindowShadow(_ ctx: CGContext, scale: CGFloat) {
+        ctx.setShadow(offset: CGSize(width: 0, height: -10 * scale), blur: 30 * scale, // base space: negative = down
+                      color: NSColor.black.withAlphaComponent(0.4).cgColor)
+    }
+
+    static func compose(_ window: CGImage, scale: CGFloat, watermark: String?) -> CGImage? {
+        let pad = padding(for: CGSize(width: window.width, height: window.height), scale: scale)
+        let w = window.width + Int(2 * pad), h = window.height + Int(2 * pad)
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.translateBy(x: 0, y: CGFloat(h))
+        ctx.scaleBy(x: 1, y: -1)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+        let outer = CGRect(x: 0, y: 0, width: w, height: h)
+        let inner = CGRect(x: pad, y: pad, width: CGFloat(window.width), height: CGFloat(window.height))
+        drawGradient(in: outer)
+        ctx.saveGState()
+        setWindowShadow(ctx, scale: scale)
+        Renderer.drawUpright(window, in: inner, ctx: ctx)
+        ctx.restoreGState()
+        if let watermark { Renderer.drawWatermark(watermark, imageSize: outer.size, scale: scale) }
+        NSGraphicsContext.restoreGraphicsState()
+        return ctx.makeImage()
     }
 }

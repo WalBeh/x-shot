@@ -11,7 +11,8 @@ A small menu-bar app in Swift/AppKit. It has no dependencies, needs no account, 
 - **Annotate**: arrow (straight or curved), rectangle, oval, pen, text, highlighter, pixelate, numbered markers,
   undo/redo. Your last colour and stroke width are remembered.
 - **Clean window shots**: a window is captured on its own, without anything overlapping it and with transparent
-  rounded corners.
+  rounded corners. If you like, it sits on a gradient background with margin and shadow, ready for sharing. The
+  *Background* checkbox in the editor remembers your choice.
 - **Meaningful file names**: built from app, window title, browser domain and on-screen text, for example
   `2026-12-09_14-32-05_Chrome_github.com_fix-login-redirect.png`. On macOS 26 Apple Intelligence adds a short topic.
 - **Searchable**: URL, window title and recognized text go into the file's Spotlight metadata.

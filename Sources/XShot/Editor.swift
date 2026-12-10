@@ -61,6 +61,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
 
         var items: [NSView] = [tools, colors, sizes, spacer]
+        if doc.isWindow {
+            let box = NSButton(checkboxWithTitle: L("Background", "Hintergrund"), target: self, action: #selector(backgroundChanged(_:)))
+            box.toolTip = L("Window on a gradient with margin and shadow, for sharing", "Fenster auf Verlauf mit Rand und Schatten, zum Teilen")
+            box.state = doc.background ? .on : .off
+            items.append(box)
+        }
         if !Settings.watermarkText.isEmpty {
             let box = NSButton(checkboxWithTitle: L("Watermark", "Wasserzeichen"), target: self, action: #selector(watermarkChanged(_:)))
             box.state = doc.watermark ? .on : .off
@@ -101,7 +107,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         let mouse = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
         let visible = screen.visibleFrame
-        let ps = doc.pointSize
+        let pad = 2 * doc.backdropPadding / doc.scale
+        let ps = CGSize(width: doc.pointSize.width + pad, height: doc.pointSize.height + pad)
         let w = min(max(window.minSize.width, ps.width + 32), visible.width * 0.92)
         let h = min(max(window.minSize.height, ps.height + 32 + 44), visible.height * 0.92)
         window.setContentSize(NSSize(width: w, height: h))
@@ -123,6 +130,13 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     @objc private func sizeChanged(_ sender: NSSegmentedControl) {
         canvas.setSize(Palette.sizes[sender.selectedSegment])
+        window?.makeFirstResponder(canvas)
+    }
+
+    @objc private func backgroundChanged(_ sender: NSButton) {
+        doc.background = sender.state == .on
+        Settings.windowBackground = doc.background
+        canvas.needsDisplay = true
         window?.makeFirstResponder(canvas)
     }
 
@@ -242,13 +256,22 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
 
     // MARK: Geometry (view points <-> image pixels)
 
+    /// Where the image (the window, if a backdrop is shown) sits in the view.
     private var imageRect: CGRect {
         let ps = doc.pointSize
+        let pad = 2 * doc.backdropPadding / doc.scale
+        let total = CGSize(width: ps.width + pad, height: ps.height + pad)
         let avail = bounds.insetBy(dx: 16, dy: 16)
         guard ps.width > 0, ps.height > 0, avail.width > 0, avail.height > 0 else { return .zero }
-        let f = min(1, avail.width / ps.width, avail.height / ps.height)
+        let f = min(1, avail.width / total.width, avail.height / total.height)
         let w = (ps.width * f).rounded(), h = (ps.height * f).rounded()
         return CGRect(x: (bounds.midX - w / 2).rounded(), y: (bounds.midY - h / 2).rounded(), width: w, height: h)
+    }
+
+    /// The backdrop around the window (equal to imageRect without backdrop).
+    private var backdropRect: CGRect {
+        let p = doc.backdropPadding * zoom
+        return imageRect.insetBy(dx: -p, dy: -p)
     }
 
     /// View points per image pixel.
@@ -278,7 +301,24 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         guard r.width > 0, let ctx = NSGraphicsContext.current?.cgContext else { return }
 
         NSGraphicsContext.current?.imageInterpolation = .high
-        nsImage.draw(in: r, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        if doc.background {
+            Backdrop.drawGradient(in: backdropRect)
+            ctx.saveGState()
+            Backdrop.setWindowShadow(ctx, scale: doc.scale * zoom)
+            nsImage.draw(in: r, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            ctx.restoreGState()
+            if doc.watermark, !Settings.watermarkText.isEmpty {
+                let b = backdropRect
+                ctx.saveGState()
+                ctx.translateBy(x: b.minX, y: b.minY)
+                ctx.scaleBy(x: zoom, y: zoom)
+                Renderer.drawWatermark(Settings.watermarkText, imageSize: CGSize(width: b.width / zoom, height: b.height / zoom),
+                                       scale: doc.scale)
+                ctx.restoreGState()
+            }
+        } else {
+            nsImage.draw(in: r, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
 
         ctx.saveGState()
         ctx.clip(to: r)
@@ -288,7 +328,7 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             Renderer.draw(a, base: doc.image, scale: doc.scale)
         }
         if let draft { Renderer.draw(draft, base: doc.image, scale: doc.scale) }
-        if doc.watermark, !Settings.watermarkText.isEmpty {
+        if doc.watermark, !doc.background, !Settings.watermarkText.isEmpty {
             Renderer.drawWatermark(Settings.watermarkText, imageSize: doc.pixelSize, scale: doc.scale)
         }
         if let s = selected, s < doc.annotations.count, let handles = arrowHandles(s) {

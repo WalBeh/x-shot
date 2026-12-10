@@ -173,15 +173,23 @@ final class ShotDocument {
     var fileURL: URL?
     var annotations: [Annotation] = []
     var watermark: Bool
+    /// A single window (Space + click). Only those can get the backdrop.
+    let isWindow: Bool
+    /// Window placed on a gradient with margin and shadow, for sharing.
+    var background: Bool
 
-    init(image: CGImage, scale: CGFloat, baseName: String) {
+    init(image: CGImage, scale: CGFloat, baseName: String, isWindow: Bool = false) {
         self.image = image
         self.scale = max(scale, 1)
         self.baseName = baseName
         self.watermark = Settings.watermarkEnabled && !Settings.watermarkText.isEmpty
+        self.isWindow = isWindow
+        self.background = isWindow && Settings.windowBackground
     }
 
     var pixelSize: CGSize { CGSize(width: image.width, height: image.height) }
+    /// Margin around the window when the backdrop is on, in image pixels.
+    var backdropPadding: CGFloat { background ? Backdrop.padding(for: pixelSize, scale: scale) : 0 }
     var pointSize: CGSize { CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale) }
 
     var nextCounter: Int {

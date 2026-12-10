@@ -18,6 +18,7 @@ enum Settings {
             "aiNaming": true,
             "strokeSize": 1,
             "strokeColor": 0,
+            "windowBackground": true,
         ])
     }
 
@@ -32,6 +33,12 @@ enum Settings {
     static var detectContext: Bool { defaults.bool(forKey: "detectContext") }
     static var readBrowserURL: Bool { defaults.bool(forKey: "readBrowserURL") }
     static var aiNaming: Bool { defaults.bool(forKey: "aiNaming") }
+
+    /// Backdrop behind window captures; the editor checkbox remembers the last choice.
+    static var windowBackground: Bool {
+        get { defaults.bool(forKey: "windowBackground") }
+        set { defaults.set(newValue, forKey: "windowBackground") }
+    }
 
     /// Last chosen colour (index into Palette.colors), kept across captures and launches.
     static var strokeColor: NSColor {

@@ -41,8 +41,19 @@ enum RenderTest {
         ]
         guard let out = Renderer.export(image: base, scale: scale, annotations: annotations, watermark: "© x-shot test"),
               let png = NSBitmapImageRep(cgImage: out).representation(using: .png, properties: [:]) else { return false }
+        // Same picture as a "window" (transparent rounded corners) on the backdrop: <output>-window.png
+        let rounded = CGContext(data: nil, width: out.width, height: out.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let full = CGRect(x: 0, y: 0, width: out.width, height: out.height)
+        rounded.addPath(CGPath(roundedRect: full, cornerWidth: 24 * scale, cornerHeight: 24 * scale, transform: nil))
+        rounded.clip()
+        rounded.draw(out, in: full)
+        guard let windowShot = rounded.makeImage(),
+              let composed = Backdrop.compose(windowShot, scale: scale, watermark: "© x-shot test"),
+              let png2 = NSBitmapImageRep(cgImage: composed).representation(using: .png, properties: [:]) else { return false }
         do {
             try png.write(to: URL(fileURLWithPath: output))
+            try png2.write(to: URL(fileURLWithPath: (output as NSString).deletingPathExtension + "-window.png"))
             return true
         } catch {
             print("write failed: \(error)")

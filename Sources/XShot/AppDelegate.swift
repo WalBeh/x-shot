@@ -94,7 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let date = Date()
             let context = ContextDetector.initial(window: shot.window, frontApp: front)
             let doc = ShotDocument(image: shot.image, scale: shot.scale,
-                                   baseName: Naming.baseName(date: date, context: context))
+                                   baseName: Naming.baseName(date: date, context: context), isWindow: shot.isWindow)
             doc.context = context
             // Clipboard first, instantly: the capture is never lost, even if the editor is dismissed.
             Output.copy(doc)

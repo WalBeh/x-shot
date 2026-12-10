@@ -9,6 +9,8 @@ struct CapturedShot {
     let globalRect: CGRect
     /// Topmost window under the selection (from the moment the screen was frozen).
     var window: WindowInfo?
+    /// Captured with Space + click: a single window (gets the optional backdrop in the editor).
+    var isWindow = false
 }
 
 /// Freezes every display, shows a selection overlay on each, returns the cropped region.
@@ -90,7 +92,9 @@ final class CaptureController {
             // Give the window its active look back (our overlay took the focus), then capture it.
             NSRunningApplication(processIdentifier: window.pid)?.activate()
             try? await Task.sleep(for: .milliseconds(150))
-            let shot = (try? await Self.snapshotWindow(window)) ?? fallback
+            var shot = (try? await Self.snapshotWindow(window)) ?? fallback
+            shot?.window = window
+            shot?.isWindow = true
             finish(shot)
         }
     }
