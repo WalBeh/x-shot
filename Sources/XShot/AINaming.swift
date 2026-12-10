@@ -22,18 +22,18 @@ enum AINaming {
             case .available:
                 return .available
             case .unavailable(.deviceNotEligible):
-                return .unavailable("Dieser Mac unterstützt Apple Intelligence nicht.")
+                return .unavailable(L("This Mac doesn’t support Apple Intelligence.", "Dieser Mac unterstützt Apple Intelligence nicht."))
             case .unavailable(.appleIntelligenceNotEnabled):
-                return .unavailable("Apple Intelligence ist ausgeschaltet (Systemeinstellungen → Apple Intelligence & Siri).")
+                return .unavailable(L("Apple Intelligence is turned off (System Settings → Apple Intelligence & Siri).", "Apple Intelligence ist ausgeschaltet (Systemeinstellungen → Apple Intelligence & Siri)."))
             case .unavailable(.modelNotReady):
-                return .unavailable("Das Modell wird gerade geladen – später erneut versuchen.")
+                return .unavailable(L("The model is still downloading – try again later.", "Das Modell wird gerade geladen – später erneut versuchen."))
             case .unavailable:
-                return .unavailable("Apple Intelligence ist nicht verfügbar.")
+                return .unavailable(L("Apple Intelligence is not available.", "Apple Intelligence ist nicht verfügbar."))
             }
         }
-        return .unavailable("Benötigt macOS 26 oder neuer mit Apple Intelligence.")
+        return .unavailable(L("Needs macOS 26 or later with Apple Intelligence.", "Benötigt macOS 26 oder neuer mit Apple Intelligence."))
         #else
-        return .unavailable("In diesem Build nicht enthalten (mit älterem SDK gebaut).")
+        return .unavailable(L("Not included in this build (built with an older SDK).", "In diesem Build nicht enthalten (mit älterem SDK gebaut)."))
         #endif
     }
 

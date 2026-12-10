@@ -32,6 +32,26 @@ if let i = args.firstIndex(of: "--name-test"), i + 1 < args.count {
     exit(0)
 }
 
+if let i = args.firstIndex(of: "--window-test"), i + 1 < args.count {
+    // Dev check: captures the frontmost window on its own (needs the screen-recording permission).
+    let sema = DispatchSemaphore(value: 0)
+    Task.detached {
+        if let w = WindowList.snapshot().first(where: { $0.bounds.width > 200 && $0.bounds.height > 200 }) {
+            do {
+                if let shot = try await CaptureController.snapshotWindow(w),
+                   let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: args[i + 1]) as CFURL, "public.png" as CFString, 1, nil) {
+                    CGImageDestinationAddImage(dest, shot.image, nil)
+                    CGImageDestinationFinalize(dest)
+                    print("\(w.owner): window \(w.bounds.size) pt -> image \(shot.image.width)x\(shot.image.height) px @\(shot.scale)x, alpha \(shot.image.alphaInfo.rawValue)")
+                } else { print("window not found by ScreenCaptureKit") }
+            } catch { print("capture failed: \(error)") }
+        } else { print("no window") }
+        sema.signal()
+    }
+    sema.wait()
+    exit(0)
+}
+
 MainActor.assumeIsolated {
     let app = NSApplication.shared
     let delegate = AppDelegate()

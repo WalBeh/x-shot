@@ -7,6 +7,7 @@ import Vision
 //   3. on-device text recognition (Vision) for a headline + Spotlight metadata
 
 struct WindowInfo {
+    let id: CGWindowID
     let pid: pid_t
     let owner: String
     let title: String
@@ -41,11 +42,12 @@ enum WindowList {
         let me = ProcessInfo.processInfo.processIdentifier
         return list.compactMap { d in
             guard (d[kCGWindowLayer as String] as? Int) == 0,
+                  let id = d[kCGWindowNumber as String] as? CGWindowID,
                   let pid = d[kCGWindowOwnerPID as String] as? pid_t, pid != me,
                   (d[kCGWindowAlpha as String] as? Double ?? 1) > 0,
                   let boundsDict = d[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) else { return nil }
-            return WindowInfo(pid: pid,
+            return WindowInfo(id: id, pid: pid,
                               owner: d[kCGWindowOwnerName as String] as? String ?? "",
                               title: d[kCGWindowName as String] as? String ?? "",
                               bounds: bounds)

@@ -25,7 +25,9 @@ enum RenderTest {
 
         let c = Palette.colors
         let annotations: [Annotation] = [
-            Annotation(shape: .arrow(CGPoint(x: 700, y: 420), CGPoint(x: 420, y: 230)), color: c[0], size: 5),
+            Annotation(shape: .arrow(CGPoint(x: 700, y: 420), CGPoint(x: 420, y: 230), bend: nil), color: c[0], size: 5),
+            Annotation(shape: .arrow(CGPoint(x: 860, y: 640), CGPoint(x: 1140, y: 640), bend: CGPoint(x: 1000, y: 540)),
+                       color: c[3], size: 5),
             Annotation(shape: .rect(CGRect(x: 80, y: 380, width: 300, height: 160)), color: c[3], size: 5),
             Annotation(shape: .ellipse(CGRect(x: 820, y: 300, width: 300, height: 180)), color: c[2], size: 8),
             Annotation(shape: .pen([CGPoint(x: 100, y: 650), CGPoint(x: 160, y: 600), CGPoint(x: 240, y: 680), CGPoint(x: 320, y: 610)]),

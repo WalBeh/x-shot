@@ -54,7 +54,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
         let sizes = NSSegmentedControl(labels: ["S", "M", "L"], trackingMode: .selectOne,
                                        target: self, action: #selector(sizeChanged(_:)))
-        sizes.toolTip = "Strichstärke"
+        sizes.toolTip = L("Line width", "Strichstärke")
         sizeControl = sizes
 
         let spacer = NSView()
@@ -62,15 +62,15 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
         var items: [NSView] = [tools, colors, sizes, spacer]
         if !Settings.watermarkText.isEmpty {
-            let box = NSButton(checkboxWithTitle: "Wasserzeichen", target: self, action: #selector(watermarkChanged(_:)))
+            let box = NSButton(checkboxWithTitle: L("Watermark", "Wasserzeichen"), target: self, action: #selector(watermarkChanged(_:)))
             box.state = doc.watermark ? .on : .off
             items.append(box)
         }
-        let cancel = NSButton(title: "Verwerfen", target: self, action: #selector(cancelAction))
-        cancel.toolTip = "Schließen, Annotationen verwerfen (Esc). Die Aufnahme bleibt in der Zwischenablage."
-        let done = NSButton(title: "Fertig", target: self, action: #selector(doneAction))
+        let cancel = NSButton(title: L("Discard", "Verwerfen"), target: self, action: #selector(cancelAction))
+        cancel.toolTip = L("Close and discard annotations (Esc). The capture stays on the clipboard.", "Schließen, Annotationen verwerfen (Esc). Die Aufnahme bleibt in der Zwischenablage.")
+        let done = NSButton(title: L("Done", "Fertig"), target: self, action: #selector(doneAction))
         done.bezelColor = .controlAccentColor
-        done.toolTip = "Kopieren, speichern, schließen (⏎)   ·   Nur kopieren: ⌘C"
+        done.toolTip = L("Copy, save, close (⏎)   ·   Copy only: ⌘C", "Kopieren, speichern, schließen (⏎)   ·   Nur kopieren: ⌘C")
         items += [cancel, done]
 
         let bar = NSStackView(views: items)
@@ -209,8 +209,8 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     var onCopy: (() -> Void)?
 
     private(set) var tool: Tool = .arrow
-    private(set) var color: NSColor = Palette.colors[0]
-    private(set) var size: CGFloat = Palette.sizes[1]
+    private(set) var color: NSColor = Settings.strokeColor
+    private(set) var size: CGFloat = Settings.strokeSize
 
     private var undoStack: [[Annotation]] = []
     private var redoStack: [[Annotation]] = []
@@ -220,11 +220,13 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     private var dragSnapshot: [Annotation]?
     private var dragOriginal: Annotation?
     private var moved = false
+    /// Arrow handle being dragged: 0 = start, 1 = tip, 2 = bend (middle).
+    private var dragHandle: Int?
 
     private var textField: NSTextField?
     private var textOrigin: CGPoint = .zero
     private var textEditingIndex: Int?
-    private var textStyle: (color: NSColor, size: CGFloat) = (.red, 5)
+    private var textStyle: (color: NSColor, size: CGFloat) = (Settings.strokeColor, Settings.strokeSize)
 
     init(doc: ShotDocument) {
         self.doc = doc
@@ -289,7 +291,17 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         if doc.watermark, !Settings.watermarkText.isEmpty {
             Renderer.drawWatermark(Settings.watermarkText, imageSize: doc.pixelSize, scale: doc.scale)
         }
-        if let s = selected, s < doc.annotations.count {
+        if let s = selected, s < doc.annotations.count, let handles = arrowHandles(s) {
+            for (i, h) in handles.enumerated() {
+                let r = (i == 2 ? 7 : 5.5) / zoom
+                let dot = NSBezierPath(ovalIn: CGRect(x: h.x - r, y: h.y - r, width: 2 * r, height: 2 * r))
+                (i == 2 ? NSColor.white : NSColor.white.withAlphaComponent(0.85)).setFill()
+                dot.fill()
+                dot.lineWidth = 1.5 / zoom
+                NSColor.black.withAlphaComponent(0.7).setStroke()
+                dot.stroke()
+            }
+        } else if let s = selected, s < doc.annotations.count {
             let b = doc.annotations[s].bounds(scale: doc.scale).insetBy(dx: -6 / zoom, dy: -6 / zoom)
             let path = NSBezierPath(rect: b)
             path.lineWidth = 1.5 / zoom
@@ -330,6 +342,7 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
 
     func setColor(_ c: NSColor) {
         color = c
+        Settings.strokeColor = c
         if let s = selected {
             pushUndo()
             doc.annotations[s].color = c
@@ -342,6 +355,7 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
 
     func setSize(_ s: CGFloat) {
         size = s
+        Settings.strokeSize = s
         if let i = selected {
             pushUndo()
             doc.annotations[i].size = s
@@ -405,13 +419,28 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         let tolerance = 8 / zoom
         for i in doc.annotations.indices.reversed() {
             let a = doc.annotations[i]
-            if case let .arrow(s, e) = a.shape {
-                if distance(p, toSegment: s, e) <= tolerance + a.size * doc.scale { return i }
+            if case let .arrow(s, e, bend) = a.shape {
+                let points = ArrowGeometry.points(s, e, bend: bend)
+                let d = zip(points, points.dropFirst()).map { distance(p, toSegment: $0.0, $0.1) }.min() ?? .infinity
+                if d <= tolerance + a.size * doc.scale { return i }
             } else if a.bounds(scale: doc.scale).insetBy(dx: -tolerance, dy: -tolerance).contains(p) {
                 return i
             }
         }
         return nil
+    }
+
+    /// Start, tip and bend handle of the selected arrow (nil if annotation `i` is no arrow).
+    private func arrowHandles(_ i: Int) -> [CGPoint]? {
+        guard case let .arrow(s, e, bend) = doc.annotations[i].shape else { return nil }
+        return [s, e, ArrowGeometry.middle(s, e, bend: bend)]
+    }
+
+    private func arrowHandle(at p: CGPoint) -> Int? {
+        guard let s = selected, s < doc.annotations.count, let handles = arrowHandles(s) else { return nil }
+        let reach = 10 / zoom
+        // Bend handle first: on a short arrow the handles overlap, and bending is the point.
+        return [2, 1, 0].first { hypot(handles[$0].x - p.x, handles[$0].y - p.y) <= reach }
     }
 
     private func isText(_ i: Int) -> Bool {
@@ -426,6 +455,15 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         }
         window?.makeFirstResponder(self)
         let p = imagePoint(event)
+
+        if let h = arrowHandle(at: p), let s = selected {
+            dragHandle = h
+            dragStart = p
+            dragSnapshot = doc.annotations
+            dragOriginal = doc.annotations[s]
+            moved = false
+            return
+        }
 
         if event.clickCount == 2, let i = hit(p), isText(i) {
             beginText(at: p, editing: i)
@@ -456,7 +494,20 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     override func mouseDragged(with event: NSEvent) {
         guard let start = dragStart else { return }
         let p = imagePoint(event)
-        if tool == .select, let s = selected, let original = dragOriginal {
+        if let h = dragHandle, let s = selected, let original = dragOriginal,
+           case let .arrow(a, b, bend) = original.shape {
+            moved = true
+            var shape: Annotation.Shape
+            switch h {
+            case 0: shape = .arrow(p, b, bend: bend)
+            case 1: shape = .arrow(a, p, bend: bend)
+            default:
+                // Close to the straight line snaps back to straight.
+                let straight = distance(p, toSegment: a, b) < 6 / zoom
+                shape = .arrow(a, b, bend: straight ? nil : p)
+            }
+            doc.annotations[s].shape = shape
+        } else if tool == .select, let s = selected, let original = dragOriginal {
             moved = true
             doc.annotations[s] = original.offsetBy(dx: p.x - start.x, dy: p.y - start.y)
         } else if var d = draft {
@@ -472,12 +523,17 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     }
 
     override func mouseUp(with event: NSEvent) {
-        if tool == .select, moved, let snapshot = dragSnapshot {
+        if tool == .select || dragHandle != nil, moved, let snapshot = dragSnapshot {
             undoStack.append(snapshot)
             redoStack.removeAll()
         }
-        if let d = draft, d.isMeaningful { add(d) }
+        if let d = draft, d.isMeaningful {
+            add(d)
+            // Keep a new arrow selected so its handles show: drag the middle one to bend it.
+            if case .arrow = d.shape { selected = doc.annotations.count - 1 }
+        }
         draft = nil
+        dragHandle = nil
         dragStart = nil
         dragSnapshot = nil
         dragOriginal = nil
@@ -498,11 +554,11 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         }
         switch tool {
         case .arrow:
-            guard constrain else { return .arrow(a, b) }
+            guard constrain else { return .arrow(a, b, bend: nil) }
             let step = CGFloat.pi / 4
             let angle = (atan2(b.y - a.y, b.x - a.x) / step).rounded() * step
             let length = hypot(b.x - a.x, b.y - a.y)
-            return .arrow(a, CGPoint(x: a.x + cos(angle) * length, y: a.y + sin(angle) * length))
+            return .arrow(a, CGPoint(x: a.x + cos(angle) * length, y: a.y + sin(angle) * length), bend: nil)
         case .ellipse: return .ellipse(box())
         case .highlight: return .highlight(box())
         case .pixelate: return .pixelate(box())

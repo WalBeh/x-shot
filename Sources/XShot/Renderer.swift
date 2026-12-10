@@ -69,8 +69,8 @@ enum Renderer {
         a.color.setFill()
 
         switch a.shape {
-        case let .arrow(s, e):
-            withShadow { drawArrow(from: s, to: e, width: w) }
+        case let .arrow(s, e, bend):
+            withShadow { drawArrow(from: s, to: e, bend: bend, width: w) }
 
         case let .rect(r):
             withShadow {
@@ -125,11 +125,14 @@ enum Renderer {
         }
     }
 
-    private static func drawArrow(from s: CGPoint, to e: CGPoint, width w: CGFloat) {
-        let dx = e.x - s.x, dy = e.y - s.y
-        let length = hypot(dx, dy)
+    private static func drawArrow(from s: CGPoint, to e: CGPoint, bend: CGPoint?, width w: CGFloat) {
+        let control = ArrowGeometry.control(s, e, bend: bend)
+        let length = ArrowGeometry.length(ArrowGeometry.points(s, e, bend: bend))
         guard length > 1 else { return }
-        let angle = atan2(dy, dx)
+        // The head points along the line's direction at the tip (for a curve: from the control point).
+        var from = s
+        if let c = control, hypot(e.x - c.x, e.y - c.y) > 1 { from = c }
+        let angle = atan2(e.y - from.y, e.x - from.x)
         let head = min(max(w * 4, 10), length * 0.8)
         let spread = CGFloat.pi / 7
         let p1 = CGPoint(x: e.x - head * cos(angle - spread), y: e.y - head * sin(angle - spread))
@@ -139,7 +142,14 @@ enum Renderer {
 
         let shaft = NSBezierPath()
         shaft.move(to: s)
-        shaft.line(to: shaftEnd)
+        if let c = control {
+            // The quadratic curve, written as the equivalent cubic.
+            shaft.curve(to: shaftEnd,
+                        controlPoint1: CGPoint(x: s.x + 2 / 3 * (c.x - s.x), y: s.y + 2 / 3 * (c.y - s.y)),
+                        controlPoint2: CGPoint(x: shaftEnd.x + 2 / 3 * (c.x - shaftEnd.x), y: shaftEnd.y + 2 / 3 * (c.y - shaftEnd.y)))
+        } else {
+            shaft.line(to: shaftEnd)
+        }
         shaft.lineWidth = w
         shaft.lineCapStyle = .round
         shaft.stroke()

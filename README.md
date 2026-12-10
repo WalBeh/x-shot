@@ -1,73 +1,137 @@
 # x-shot
 
-Minimal macOS screenshot tool: select a region, annotate, done.
-A small menu-bar app in Swift/AppKit — no dependencies, no account, nothing leaves your Mac.
+Minimal macOS screenshot tool: select, annotate, done.
+A small menu-bar app in Swift/AppKit. It has no dependencies, needs no account, and nothing leaves your Mac.
 
-- **⌃6** select a region → it is on the clipboard immediately → annotate → **⏎**
-- Arrow, rectangle, oval, pen, text, highlighter, pixelate, numbered markers, undo
-- Files named from context: `2026-12-09_14-32-05_Chrome_github.com_fix-login-redirect.png`
-- Optional watermark
-- Universal (Apple silicon + Intel), macOS 14 Sonoma or newer
+## Features
+
+- **Region, window or whole screen**: drag for a region, press Space and click for a single window, click for the
+  whole screen.
+- **Clipboard first**: the capture is on the clipboard the moment you let go, before the editor opens.
+- **Annotate**: arrow (straight or curved), rectangle, oval, pen, text, highlighter, pixelate, numbered markers,
+  undo/redo. Your last colour and stroke width are remembered.
+- **Clean window shots**: a window is captured on its own, without anything overlapping it and with transparent
+  rounded corners.
+- **Meaningful file names**: built from app, window title, browser domain and on-screen text, for example
+  `2026-12-09_14-32-05_Chrome_github.com_fix-login-redirect.png`. On macOS 26 Apple Intelligence adds a short topic.
+- **Searchable**: URL, window title and recognized text go into the file's Spotlight metadata.
+- **Optional watermark**, bottom right.
+- **English or German** UI, following the system language.
+- **Universal** (Apple silicon + Intel), macOS 14 Sonoma or newer.
+
+What changed in each version: [CHANGELOG](CHANGELOG.md).
+
+## Privacy: nothing leaves your Mac
+
+- **No network connections.** x-shot contains no networking code: no uploads, no update checks, no cloud services.
+  You can verify this yourself with a firewall such as Little Snitch, with `nettop`, or by searching the source.
+- **No telemetry, no analytics, no crash reporting, no account.**
+- **Recognition runs on the Mac.** Text recognition uses Apple's Vision framework. AI naming uses Apple's on-device
+  model through the Foundation Models framework; Private Cloud Compute is not used.
+- **What x-shot stores, and where:**
+  - Screenshots go to `~/Pictures/x-shot/`, or the folder you choose.
+  - Settings are kept in `~/Library/Preferences/dev.xshot.app.plist`.
+  - macOS keeps compiled on-device recognition models in `~/Library/Caches/dev.xshot.app`.
+  - Nothing else is written.
+- **Good to know:** URL, window title and recognized text are stored as Spotlight metadata on the PNG file. They stay on
+  your Mac, but they go along when you copy the *file* with Finder or AirDrop. What goes to the clipboard is only the
+  image. You can turn context detection off in Settings → File name.
+
+### Permissions
+
+x-shot asks for two permissions. macOS lets only you grant them, and you can revoke them at any time in
+System Settings → Privacy & Security:
+
+- **Screen & System Audio Recording** is required. macOS asks on the first capture. x-shot records no audio.
+- **Automation → your browser** is optional. macOS asks once, when x-shot first reads the active tab's address for the
+  file name. To turn it off, use Settings → File name.
+
+x-shot is signed with the hardened runtime. Its only entitlement is `com.apple.security.automation.apple-events`, which
+it uses for the browser address. It does not use the App Sandbox, for two reasons. Reading the browser address would
+then need temporary-exception entitlements. A save folder of your choice would need security-scoped bookmarks. That is
+a lot of machinery for an app that isn't distributed through the App Store. Every release is signed with the same
+certificate, so permissions stay granted across updates.
 
 ## Install
 
-Download `x-shot-…-macos-universal.zip` from [Releases](https://github.com/WalBeh/x-shot/releases), unzip and move
+Download `x-shot-…-macos-universal.zip` from [Releases](https://github.com/WalBeh/x-shot/releases), unzip it and move
 `x-shot.app` to `/Applications`.
 
-The app is not notarized. On first launch use **right-click → Open** (or System Settings → Privacy & Security →
-*Open Anyway*), or remove the quarantine flag:
+The app is not notarized. On first launch, right-click it and choose **Open**, or use System Settings → Privacy &
+Security → *Open Anyway*. You can also remove the quarantine flag:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/x-shot.app
 ```
 
-On the first capture macOS asks for **Screen & System Audio Recording** permission. Enable x-shot, then restart it.
-
 ## Use
 
 | Key | Action |
 |---|---|
-| ⌃6 | Select region → editor (the raw shot is already on the clipboard and saved) |
-| ⌃⇧6 | Select region → clipboard + file only |
-| Click without dragging | Whole screen · Esc / right-click cancels |
+| ⌃6 | Capture, then the editor opens (the raw shot is already on the clipboard and saved) |
+| ⌃⇧6 | Capture to the clipboard and file only |
 
-Editor: `V` select/move · `A` arrow · `R` rectangle · `O` oval · `P` pen · `T` text · `H` highlight · `B` pixelate ·
-`N` number · `1–6` colours · Shift = square/circle/45° · ⏎ copy + save + close · ⌘C copy · Esc discard ·
-⌘Z / ⇧⌘Z · ⌫ delete selection · double-click text to edit.
+After ⌃6 or ⌃⇧6:
 
-Screenshots are saved to `~/Pictures/x-shot/` (folder, watermark and naming in Settings).
+| Do this | To capture |
+|---|---|
+| Drag | A region |
+| Click | The whole screen |
+| Space, then click a window | That window on its own (press Space again to go back to region mode) |
+| Esc or right-click | Nothing (cancels) |
+
+Editor keys:
+- **Tools:** `V` select/move, `A` arrow, `R` rectangle, `O` oval, `P` pen, `T` text, `H` highlight, `B` pixelate,
+  `N` number.
+- **Colours and shapes:** `1`–`6` pick a colour. Shift makes a square, a circle or a 45° arrow.
+- **Finish:** ⏎ copies, saves and closes. ⌘C copies only. Esc discards.
+- **Editing:** ⌘Z / ⇧⌘Z undo and redo. ⌫ deletes the selection. Double-click text to edit it.
+- **Arrows:** drag the round handle in the middle to bend an arrow, and the end handles to move its start and tip.
 
 ## File names
 
-Detected locally, after the clipboard is already filled:
+All detection runs locally and starts after the clipboard is already filled:
 
-1. the window under the selection (app + window title, e.g. the browser tab),
-2. the active browser tab's domain (Chrome, Safari, Arc, Edge, Brave — asks once for Automation permission),
-3. on-device text recognition (Vision) when the title says nothing,
-4. a 2–5 word summary from Apple's on-device model (macOS 26+ with Apple Intelligence; skipped elsewhere).
+1. The window under the selection gives the app and the window title, e.g. the browser tab.
+2. The active browser tab gives the domain. This works with Chrome, Safari, Arc, Edge and Brave.
+3. On-device text recognition is used when the window title says nothing.
+4. Apple's on-device model adds a 2–5 word topic.
 
-URL, window title and recognized text are also stored as Spotlight metadata, so screenshots are searchable by content.
+Step 4 needs no setup. It is used when all of these are true:
+- The Mac runs macOS 26 or newer and supports Apple Intelligence.
+- Apple Intelligence is turned on in System Settings → Apple Intelligence & Siri.
+- The option is on in x-shot Settings → File name. It is on by default.
+
+The x-shot menu shows the current state, either *AI naming: on* or the reason it is unavailable.
 
 ## Build from source
 
+Each step is a separate command and only touches what it says:
+
 ```bash
-./build.sh            # -> build/x-shot.app (this Mac's architecture)
-./build.sh install    # copy to /Applications and start
+./build.sh            # build build/x-shot.app for this Mac – nothing else is touched
+./build.sh run        # try it straight from build/
+./build.sh install    # copy it to /Applications (asks first; -y skips the question)
 ./build.sh dist       # universal build -> build/x-shot.zip
 ```
 
-Needs only the Xcode Command Line Tools (plain `swiftc`). AI naming is compiled in when the SDK has
-FoundationModels (macOS 26 SDK); the framework is weak-linked, so the app still runs on macOS 14/15.
+The build needs only the Xcode Command Line Tools; it uses plain `swiftc`. When the SDK has FoundationModels (the
+macOS 26 SDK), AI naming is compiled in. The framework is weak-linked, so the app still runs on macOS 14 and 15.
 
-Signing: `build.sh` uses `SIGN_ID`, else a local identity named `x-shot Local Signing` if present, else ad-hoc.
-macOS ties the screen-recording permission to the signature — with ad-hoc signing every rebuild counts as a new app,
-so a stable (even self-signed) identity saves re-granting it.
+**Signing:** `build.sh` signs with the identity in `SIGN_ID`. Without it, it uses a local identity named
+`x-shot Local Signing` if there is one, and signs ad-hoc otherwise. macOS ties the screen-recording permission to the
+signature. With ad-hoc signing every rebuild counts as a new app, so a stable identity, even a self-signed one, saves
+granting the permission again.
 
-Releases are built locally: `./build.sh release v0.2.0` makes the universal zip, tags the commit and publishes a
-GitHub release with the zip attached (needs `gh` and a clean working tree).
+**Releases** are built locally. `./build.sh release v0.2.0` makes the universal zip, tags the commit and publishes a
+GitHub release with the zip attached. It needs `gh` and a clean working tree, and it asks before tagging and pushing.
 
-Dev checks: `x-shot --render-test out.png` renders all annotation types; `x-shot --name-test a.png …` runs OCR + naming.
+**Dev checks:**
+- `x-shot --render-test out.png` renders all annotation types.
+- `x-shot --name-test a.png …` runs text recognition and naming.
+- `open -n -W x-shot.app --args --window-test out.png` captures the frontmost window.
+- `tools/make-icon.sh` renders the icon from `tools/make-icon.swift` to `Resources/AppIcon.icns`.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).

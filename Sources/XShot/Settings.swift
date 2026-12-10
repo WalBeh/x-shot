@@ -16,6 +16,8 @@ enum Settings {
             "detectContext": true,
             "readBrowserURL": true,
             "aiNaming": true,
+            "strokeSize": 1,
+            "strokeColor": 0,
         ])
     }
 
@@ -30,6 +32,18 @@ enum Settings {
     static var detectContext: Bool { defaults.bool(forKey: "detectContext") }
     static var readBrowserURL: Bool { defaults.bool(forKey: "readBrowserURL") }
     static var aiNaming: Bool { defaults.bool(forKey: "aiNaming") }
+
+    /// Last chosen colour (index into Palette.colors), kept across captures and launches.
+    static var strokeColor: NSColor {
+        get { Palette.colors[min(max(defaults.integer(forKey: "strokeColor"), 0), Palette.colors.count - 1)] }
+        set { defaults.set(Palette.colors.firstIndex(of: newValue) ?? 0, forKey: "strokeColor") }
+    }
+
+    /// Last chosen stroke width (index into Palette.sizes: S, M, L), kept across captures and launches.
+    static var strokeSize: CGFloat {
+        get { Palette.sizes[min(max(defaults.integer(forKey: "strokeSize"), 0), Palette.sizes.count - 1)] }
+        set { defaults.set(Palette.sizes.firstIndex(of: newValue) ?? 1, forKey: "strokeSize") }
+    }
 
     static var watermarkText: String {
         (defaults.string(forKey: "watermarkText") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -48,46 +62,48 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Speichern") {
-                Toggle("Aufnahmen automatisch als PNG speichern", isOn: $saveToDisk)
+            Section(L("Saving", "Speichern")) {
+                Toggle(L("Save captures as PNG automatically", "Aufnahmen automatisch als PNG speichern"), isOn: $saveToDisk)
                 HStack {
                     Text(saveFolder)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Ändern…", action: chooseFolder)
+                    Button(L("Change…", "Ändern…"), action: chooseFolder)
                 }
                 .disabled(!saveToDisk)
             }
-            Section("Dateiname") {
-                Toggle("Kontext erkennen (Fenstertitel + Texterkennung)", isOn: $detectContext)
-                Toggle("Website-Adresse aus dem Browser lesen", isOn: $readBrowserURL)
+            Section(L("File name", "Dateiname")) {
+                Toggle(L("Detect context (window title + text recognition)", "Kontext erkennen (Fenstertitel + Texterkennung)"), isOn: $detectContext)
+                Toggle(L("Read the website address from the browser", "Website-Adresse aus dem Browser lesen"), isOn: $readBrowserURL)
                     .disabled(!detectContext)
-                Toggle("Kurzbeschreibung per KI (Apple Intelligence, auf dem Mac)", isOn: $aiNaming)
+                Toggle(L("AI topic in the file name (Apple Intelligence, on this Mac)", "Kurzbeschreibung per KI (Apple Intelligence, auf dem Mac)"), isOn: $aiNaming)
                     .disabled(!detectContext || !AINaming.isAvailable)
                 if case let .unavailable(reason) = aiStatus {
-                    Text("KI nicht verfügbar: \(reason) Es wird ohne KI benannt.")
+                    Text(L("AI not available: \(reason) Files are named without AI.", "KI nicht verfügbar: \(reason) Es wird ohne KI benannt."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Text(detectContext
-                     ? "z. B. 2026-12-09_14-32-05_Chrome_github.com_fix-login-redirect.png\nAlles lokal. Erkannter Text und URL landen zusätzlich in den Spotlight-Metadaten der Datei."
-                     : "z. B. 2026-12-09_14-32-05_Chrome.png")
+                     ? L("e.g. 2026-12-09_14-32-05_Chrome_github.com_fix-login-redirect.png\nEverything stays on this Mac. Recognized text and URL are also stored in the file’s Spotlight metadata.",
+                         "z. B. 2026-12-09_14-32-05_Chrome_github.com_fix-login-redirect.png\nAlles lokal. Erkannter Text und URL landen zusätzlich in den Spotlight-Metadaten der Datei.")
+                     : L("e.g. 2026-12-09_14-32-05_Chrome.png", "z. B. 2026-12-09_14-32-05_Chrome.png"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Section("Wasserzeichen") {
-                Toggle("Standardmäßig hinzufügen", isOn: $watermarkEnabled)
-                TextField("Text", text: $watermarkText, prompt: Text("z. B. © Firma"))
-                Text("Unten rechts. Im Editor pro Bild ein- und ausschaltbar.")
+            Section(L("Watermark", "Wasserzeichen")) {
+                Toggle(L("Add by default", "Standardmäßig hinzufügen"), isOn: $watermarkEnabled)
+                TextField(L("Text", "Text"), text: $watermarkText, prompt: Text(L("e.g. © Company", "z. B. © Firma")))
+                Text(L("Bottom right. Can be switched per image in the editor.", "Unten rechts. Im Editor pro Bild ein- und ausschaltbar."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Section("Tastenkürzel") {
-                LabeledContent("Aufnehmen + annotieren", value: "⌃6")
-                LabeledContent("Nur in die Zwischenablage", value: "⌃⇧6")
-                LabeledContent("Im Editor", value: "⏎ fertig · Esc verwerfen · ⌘C kopieren · ⌘Z")
+            Section(L("Shortcuts", "Tastenkürzel")) {
+                LabeledContent(L("Capture + annotate", "Aufnehmen + annotieren"), value: "⌃6")
+                LabeledContent(L("Clipboard only", "Nur in die Zwischenablage"), value: "⌃⇧6")
+                LabeledContent(L("In the editor", "Im Editor"),
+                               value: L("⏎ done · Esc discard · ⌘C copy · ⌘Z", "⏎ fertig · Esc verwerfen · ⌘C kopieren · ⌘Z"))
             }
         }
         .formStyle(.grouped)

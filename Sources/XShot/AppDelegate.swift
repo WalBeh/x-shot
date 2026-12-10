@@ -4,8 +4,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
+    private let aiStatusItem = NSMenuItem(title: "", action: #selector(openSettings), keyEquivalent: "")
     private var hotKeys: [HotKey] = []
     private let capture = CaptureController()
     private var editors: [EditorWindowController] = []
@@ -29,20 +30,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.image = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: "x-shot")
 
         let menu = NSMenu()
-        let edit = NSMenuItem(title: "Bereich aufnehmen + annotieren", action: #selector(captureAndEdit), keyEquivalent: "6")
+        let edit = NSMenuItem(title: L("Capture area + annotate", "Bereich aufnehmen + annotieren"), action: #selector(captureAndEdit), keyEquivalent: "6")
         edit.keyEquivalentModifierMask = [.control]
-        let quick = NSMenuItem(title: "Bereich nur in die Zwischenablage", action: #selector(captureQuick), keyEquivalent: "6")
+        let quick = NSMenuItem(title: L("Capture area to clipboard only", "Bereich nur in die Zwischenablage"), action: #selector(captureQuick), keyEquivalent: "6")
         quick.keyEquivalentModifierMask = [.control, .shift]
         menu.addItem(edit)
         menu.addItem(quick)
-        menu.addItem(NSMenuItem(title: "Bild annotieren…", action: #selector(openImage), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: L("Annotate image…", "Bild annotieren…"), action: #selector(openImage), keyEquivalent: ""))
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Ordner öffnen", action: #selector(openFolder), keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: "Einstellungen…", action: #selector(openSettings), keyEquivalent: ","))
+        menu.addItem(aiStatusItem)
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "x-shot beenden", action: #selector(quit), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: L("Open folder", "Ordner öffnen"), action: #selector(openFolder), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: L("Settings…", "Einstellungen…"), action: #selector(openSettings), keyEquivalent: ","))
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: L("Quit x-shot", "x-shot beenden"), action: #selector(quit), keyEquivalent: "q"))
         for item in menu.items { item.target = self }
+        menu.delegate = self
         statusItem.menu = menu
+        updateAIStatus()
+    }
+
+    func menuWillOpen(_ menu: NSMenu) { updateAIStatus() }
+
+    /// One line that says whether stage 4 (Apple Intelligence naming) is actually in use, and why not.
+    private func updateAIStatus() {
+        let title: String
+        switch AINaming.status {
+        case .available where Settings.aiNaming && Settings.detectContext:
+            title = L("AI naming: on (Apple Intelligence)", "KI-Benennung: an (Apple Intelligence)")
+        case .available:
+            title = L("AI naming: off (see Settings)", "KI-Benennung: aus (siehe Einstellungen)")
+        case .unavailable(let reason):
+            title = L("AI naming: unavailable – ", "KI-Benennung: nicht verfügbar – ") + reason
+        }
+        aiStatusItem.title = title
+        aiStatusItem.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
+        aiStatusItem.toolTip = L("Click to open Settings", "Klicken öffnet die Einstellungen")
     }
 
     private func registerHotKeys() {
@@ -110,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func openEditor(file url: URL) {
         guard let doc = ShotDocument.load(url: url) else {
-            Alerts.show("Bild konnte nicht geöffnet werden", url.path)
+            Alerts.show(L("Could not open image", "Bild konnte nicht geöffnet werden"), url.path)
             return
         }
         openEditor(doc)
@@ -141,7 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func openSettings() {
         if settingsWindow == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
-            window.title = "x-shot Einstellungen"
+            window.title = L("x-shot Settings", "x-shot Einstellungen")
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             settingsWindow = window
@@ -166,21 +189,21 @@ enum MainMenu {
         appItem.submenu = NSMenu(title: "x-shot")
         main.addItem(appItem)
 
-        let edit = NSMenu(title: "Bearbeiten")
-        edit.addItem(withTitle: "Widerrufen", action: Selector(("undo:")), keyEquivalent: "z")
-        let redo = edit.addItem(withTitle: "Wiederholen", action: Selector(("redo:")), keyEquivalent: "z")
+        let edit = NSMenu(title: L("Edit", "Bearbeiten"))
+        edit.addItem(withTitle: L("Undo", "Widerrufen"), action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: L("Redo", "Wiederholen"), action: Selector(("redo:")), keyEquivalent: "z")
         redo.keyEquivalentModifierMask = [.command, .shift]
         edit.addItem(.separator())
-        edit.addItem(withTitle: "Ausschneiden", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "Kopieren", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Einsetzen", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "Alles auswählen", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(withTitle: L("Cut", "Ausschneiden"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: L("Copy", "Kopieren"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: L("Paste", "Einsetzen"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: L("Select All", "Alles auswählen"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         let editItem = NSMenuItem()
         editItem.submenu = edit
         main.addItem(editItem)
 
-        let window = NSMenu(title: "Fenster")
-        window.addItem(withTitle: "Schließen", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let window = NSMenu(title: L("Window", "Fenster"))
+        window.addItem(withTitle: L("Close", "Schließen"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         let windowItem = NSMenuItem()
         windowItem.submenu = window
         main.addItem(windowItem)
