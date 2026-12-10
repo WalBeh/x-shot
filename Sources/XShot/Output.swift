@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 
 /// Clipboard and file output. The file is written right after the capture and then only overwritten
 /// (editor Done) or renamed (once the context is known) — never left half-done.
@@ -23,7 +24,7 @@ enum Output {
         var url = old
         if !isNamed(old, doc.baseName) {
             do {
-                url = try uniqueURL(for: doc.baseName)
+                url = try uniqueURL(for: doc.baseName, ext: old.pathExtension)
                 try FileManager.default.moveItem(at: old, to: url)
                 doc.fileURL = url
             } catch {
@@ -67,6 +68,8 @@ enum Output {
     private struct PNG {
         let data: Data
         let tiff: Data?
+        let image: CGImage
+        let scale: CGFloat
     }
 
     private static func render(_ doc: ShotDocument) -> PNG? {
@@ -75,7 +78,7 @@ enum Output {
         // Point size from the exported image itself (it may include the backdrop): Retina stays at 144 dpi.
         rep.size = CGSize(width: CGFloat(image.width) / doc.scale, height: CGFloat(image.height) / doc.scale)
         guard let data = rep.representation(using: .png, properties: [:]) else { NSSound.beep(); return nil }
-        return PNG(data: data, tiff: rep.tiffRepresentation)
+        return PNG(data: data, tiff: rep.tiffRepresentation, image: image, scale: doc.scale)
     }
 
     private static func copy(_ png: PNG) {
@@ -90,13 +93,32 @@ enum Output {
     private static func write(_ png: PNG, _ doc: ShotDocument) {
         guard Settings.saveToDisk else { return }
         do {
-            let url = try doc.fileURL ?? uniqueURL(for: doc.baseName)
-            try png.data.write(to: url, options: .atomic) // atomic write drops xattrs -> re-applied by rename
+            // An existing file keeps its format, even if the setting changed since.
+            let url = try doc.fileURL ?? uniqueURL(for: doc.baseName, ext: Settings.saveHEIC ? "heic" : "png")
+            let data = url.pathExtension == "heic" ? try heic(png) : png.data
+            try data.write(to: url, options: .atomic) // atomic write drops xattrs -> re-applied by rename
             doc.fileURL = url
             rename(doc)
         } catch {
             report(error)
         }
+    }
+
+    /// HEIC at quality 0.9: about 4–5× smaller than PNG for screenshots, text stays crisp. Keeps transparency
+    /// (window corners) and the Retina resolution (144 dpi).
+    private static func heic(_ png: PNG) throws -> Data {
+        let data = NSMutableData()
+        let dpi = 72 * png.scale
+        guard let dest = CGImageDestinationCreateWithData(data, "public.heic" as CFString, 1, nil) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        CGImageDestinationAddImage(dest, png.image, [
+            kCGImageDestinationLossyCompressionQuality: 0.9,
+            kCGImagePropertyDPIWidth: dpi,
+            kCGImagePropertyDPIHeight: dpi,
+        ] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { throw CocoaError(.fileWriteUnknown) }
+        return data as Data
     }
 
     /// `name.png` or a collision variant `name-2.png` counts as already named.

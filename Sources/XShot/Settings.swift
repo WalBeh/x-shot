@@ -10,6 +10,7 @@ enum Settings {
     static func registerDefaults() {
         defaults.register(defaults: [
             "saveToDisk": true,
+            "saveHEIC": false,
             "saveFolder": defaultFolder.path,
             "watermarkEnabled": false,
             "watermarkText": "",
@@ -23,6 +24,8 @@ enum Settings {
     }
 
     static var saveToDisk: Bool { defaults.bool(forKey: "saveToDisk") }
+    /// Files as HEIC instead of PNG (much smaller). The clipboard always gets PNG.
+    static var saveHEIC: Bool { defaults.bool(forKey: "saveHEIC") }
 
     static var saveFolder: URL {
         let path = defaults.string(forKey: "saveFolder") ?? defaultFolder.path
@@ -60,6 +63,7 @@ enum Settings {
 struct SettingsView: View {
     @AppStorage("saveToDisk") private var saveToDisk = true
     @AppStorage("saveFolder") private var saveFolder = Settings.defaultFolder.path
+    @AppStorage("saveHEIC") private var saveHEIC = false
     @AppStorage("watermarkEnabled") private var watermarkEnabled = false
     @AppStorage("watermarkText") private var watermarkText = ""
     @AppStorage("detectContext") private var detectContext = true
@@ -70,7 +74,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section(L("Saving", "Speichern")) {
-                Toggle(L("Save captures as PNG automatically", "Aufnahmen automatisch als PNG speichern"), isOn: $saveToDisk)
+                Toggle(L("Save captures automatically", "Aufnahmen automatisch speichern"), isOn: $saveToDisk)
                 HStack {
                     Text(saveFolder)
                         .lineLimit(1)
@@ -80,6 +84,12 @@ struct SettingsView: View {
                     Button(L("Change…", "Ändern…"), action: chooseFolder)
                 }
                 .disabled(!saveToDisk)
+                Toggle(L("Save as HEIC instead of PNG", "Als HEIC statt PNG speichern"), isOn: $saveHEIC)
+                    .disabled(!saveToDisk)
+                Text(L("HEIC files are about 4× smaller. Some websites (e.g. GitHub) don't accept them. The clipboard always gets PNG.",
+                       "HEIC-Dateien sind etwa 4× kleiner. Manche Websites (z. B. GitHub) nehmen sie nicht an. In die Zwischenablage kommt immer PNG."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             Section(L("File name", "Dateiname")) {
                 Toggle(L("Detect context (window title + text recognition)", "Kontext erkennen (Fenstertitel + Texterkennung)"), isOn: $detectContext)

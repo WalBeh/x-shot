@@ -34,10 +34,12 @@ What changed in each version: [CHANGELOG](CHANGELOG.md).
 - **What x-shot stores, and where:**
   - Screenshots and videos go to `~/Pictures/x-shot/`, or the folder you choose. With saving turned off, videos go to
     a temporary folder, because the clipboard holds the file.
+  - Screenshots are saved as PNG, or as HEIC if you turn that on in Settings (about 4× smaller; some websites such
+    as GitHub don't accept HEIC). The clipboard always gets PNG.
   - Settings are kept in `~/Library/Preferences/dev.xshot.app.plist`.
   - macOS keeps compiled on-device recognition models in `~/Library/Caches/dev.xshot.app`.
   - Nothing else is written.
-- **Good to know:** URL, window title and recognized text are stored as Spotlight metadata on the PNG file. They stay on
+- **Good to know:** URL, window title and recognized text are stored as Spotlight metadata on the saved file. They stay on
   your Mac, but they go along when you copy the *file* with Finder or AirDrop. What goes to the clipboard is only the
   image. You can turn context detection off in Settings → File name.
 

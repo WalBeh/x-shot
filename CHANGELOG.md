@@ -2,6 +2,12 @@
 
 All notable changes to x-shot. Versions follow [semantic versioning](https://semver.org).
 
+## [0.3.1] - 2026-12-10
+
+### Added
+- **Save as HEIC** (Settings, off by default): saved screenshots are about 4–5× smaller, with crisp text, Retina
+  resolution and transparency kept. The clipboard always gets PNG, and an existing file keeps its format.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added
@@ -74,6 +80,7 @@ First release.
   macOS 26.
 - Universal build (Apple silicon + Intel), macOS 14 or newer.
 
+[0.3.1]: https://github.com/WalBeh/x-shot/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/WalBeh/x-shot/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/WalBeh/x-shot/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/WalBeh/x-shot/compare/v0.2.0...v0.2.1
