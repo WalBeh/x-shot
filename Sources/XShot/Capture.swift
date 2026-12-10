@@ -13,15 +13,61 @@ struct CapturedShot {
     var isWindow = false
 }
 
-/// Freezes every display, shows a selection overlay on each, returns the cropped region.
+/// What the user picked in the overlay. The controller turns it into a still image or a recording.
+struct Selection {
+    enum Target {
+        /// View points on this screen (top-left origin) — the same space as ScreenCaptureKit's `sourceRect`.
+        case area(CGRect)
+        case window(WindowInfo)
+    }
+
+    let target: Target
+    let displayID: CGDirectDisplayID
+    let screenFrame: CGRect
+    /// This screen's origin in CG global space; view and global coordinates differ only by this offset.
+    let globalOrigin: CGPoint
+    /// The screen as it was when ⌃6 was pressed.
+    let frozen: CGImage
+
+    var pixelScale: CGFloat { CGFloat(frozen.width) / max(screenFrame.width, 1) }
+
+    /// The area in view points; for a window, its part on this screen.
+    var viewRect: CGRect {
+        switch target {
+        case let .area(r): return r
+        case let .window(w):
+            return w.bounds.offsetBy(dx: -globalOrigin.x, dy: -globalOrigin.y)
+                .intersection(CGRect(origin: .zero, size: screenFrame.size))
+        }
+    }
+
+    /// The frozen screen cropped to the selection.
+    var frozenShot: CapturedShot? {
+        let rect = viewRect
+        guard !rect.isNull, !rect.isEmpty else { return nil }
+        let s = pixelScale
+        let px = CGRect(x: rect.minX * s, y: rect.minY * s, width: rect.width * s, height: rect.height * s).integral
+        guard let cropped = frozen.cropping(to: px) else { return nil }
+        return CapturedShot(image: cropped, scale: s, globalRect: rect.offsetBy(dx: globalOrigin.x, dy: globalOrigin.y))
+    }
+}
+
+enum CaptureResult {
+    case still(CapturedShot)
+    /// V was on: record this area of a display (view points, top-left origin). `shot` is the frozen first frame
+    /// (for naming and the frame position); `shot.window` is set.
+    case video(displayID: CGDirectDisplayID, area: CGRect, shot: CapturedShot)
+}
+
+/// Freezes every display, shows a selection overlay on each, returns a still or what to record.
 @MainActor
 final class CaptureController {
     private(set) var isActive = false
     private var overlays: [SelectionWindow] = []
     private var windows: [WindowInfo] = []
-    private var completion: ((CapturedShot?) -> Void)?
+    private var completion: ((CaptureResult?) -> Void)?
 
-    func start(completion: @escaping (CapturedShot?) -> Void) {
+    func start(completion: @escaping (CaptureResult?) -> Void) {
         guard !isActive else { return }
         isActive = true
         self.completion = completion
@@ -63,11 +109,12 @@ final class CaptureController {
 
     private func showOverlays(_ frozen: [(NSScreen, CGImage)]) {
         windowMode = false
+        videoMode = false
         for (screen, image) in frozen {
             let overlay = SelectionWindow(screen: screen, image: image, windows: windows)
-            overlay.selectionView.onFinish = { [weak self] shot in self?.finish(shot) }
-            overlay.selectionView.onWindow = { [weak self] window, fallback in self?.captureWindow(window, fallback: fallback) }
-            overlay.selectionView.onToggleWindowMode = { [weak self] in self?.toggleWindowMode() }
+            overlay.selectionView.onSelect = { [weak self] selection in self?.select(selection) }
+            overlay.selectionView.onToggleWindowMode = { [weak self] in self?.toggle(window: true) }
+            overlay.selectionView.onToggleVideoMode = { [weak self] in self?.toggle(window: false) }
             overlays.append(overlay)
         }
         NSApp.activate(ignoringOtherApps: true)
@@ -76,29 +123,54 @@ final class CaptureController {
         (overlays.first { $0.frame.contains(mouse) } ?? overlays.first)?.makeKey()
     }
 
-    /// Space toggles between area selection and picking a single window (like ⌘⇧4, Space).
+    /// Space: area ⇄ single window (like ⌘⇧4, Space). V: still ⇄ video.
     private var windowMode = false
+    private var videoMode = false
 
-    private func toggleWindowMode() {
-        windowMode.toggle()
-        overlays.forEach { $0.selectionView.windowMode = windowMode }
+    private func toggle(window: Bool) {
+        if window { windowMode.toggle() } else { videoMode.toggle() }
+        overlays.forEach {
+            $0.selectionView.windowMode = windowMode
+            $0.selectionView.videoMode = videoMode
+        }
     }
 
-    /// A single window, captured on its own: nothing overlapping, rounded corners transparent, no shadow
-    /// (a shadow would make ScreenCaptureKit shrink the window into the frame, slightly blurring it).
-    private func captureWindow(_ window: WindowInfo, fallback: CapturedShot?) {
+    private func select(_ selection: Selection?) {
         overlays.forEach { $0.orderOut(nil) }
+        guard let selection else { finish(nil); return }
+        if videoMode {
+            // A window video records the window's area of the screen, not the window alone: menus, popovers and
+            // tooltips are separate windows and would be missing — exactly what a bug clip needs to show.
+            guard var shot = selection.frozenShot else { finish(nil); return }
+            if case let .window(window) = selection.target {
+                shot.window = window
+                NSRunningApplication(processIdentifier: window.pid)?.activate()
+            } else {
+                shot.window = WindowList.window(under: shot.globalRect, in: windows)
+            }
+            finish(.video(displayID: selection.displayID, area: selection.viewRect, shot: shot))
+            return
+        }
+        guard case let .window(window) = selection.target else {
+            guard var shot = selection.frozenShot else { finish(nil); return }
+            shot.window = WindowList.window(under: shot.globalRect, in: windows)
+            finish(.still(shot))
+            return
+        }
         Task {
             // Give the window its active look back (our overlay took the focus), then capture it.
             NSRunningApplication(processIdentifier: window.pid)?.activate()
             try? await Task.sleep(for: .milliseconds(150))
-            var shot = (try? await Self.snapshotWindow(window)) ?? fallback
+            var shot = (try? await Self.snapshotWindow(window)) ?? selection.frozenShot
             shot?.window = window
             shot?.isWindow = true
-            finish(shot)
+            guard let shot else { finish(nil); return }
+            finish(.still(shot))
         }
     }
 
+    /// A single window, captured on its own: nothing overlapping, rounded corners transparent, no shadow
+    /// (a shadow would make ScreenCaptureKit shrink the window into the frame, slightly blurring it).
     nonisolated static func snapshotWindow(_ window: WindowInfo) async throws -> CapturedShot? {
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
         guard let scWindow = content.windows.first(where: { $0.windowID == window.id }) else { return nil }
@@ -115,16 +187,14 @@ final class CaptureController {
         return CapturedShot(image: image, scale: scale, globalRect: window.bounds, window: window)
     }
 
-    private func finish(_ shot: CapturedShot?) {
+    private func finish(_ result: CaptureResult?) {
         overlays.forEach { $0.orderOut(nil) }
         overlays.removeAll()
         isActive = false
-        var shot = shot
-        if shot?.window == nil, let rect = shot?.globalRect { shot?.window = WindowList.window(under: rect, in: windows) }
         windows = []
         let done = completion
         completion = nil
-        done?(shot)
+        done?(result)
     }
 }
 
@@ -165,7 +235,7 @@ final class SelectionWindow: NSWindow {
 
     init(screen: NSScreen, image: CGImage, windows: [WindowInfo]) {
         selectionView = SelectionView(frame: NSRect(origin: .zero, size: screen.frame.size), image: image,
-                                      screenFrame: screen.frame, windows: windows)
+                                      screenFrame: screen.frame, displayID: screen.displayID ?? 0, windows: windows)
         super.init(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         setFrame(screen.frame, display: false)
         level = .screenSaver
@@ -188,20 +258,23 @@ final class SelectionView: NSView {
     private let image: CGImage
     private let nsImage: NSImage
     private let screenFrame: CGRect
+    private let displayID: CGDirectDisplayID
     /// On-screen windows, front to back, global CG coordinates.
     private let windows: [WindowInfo]
-    var onFinish: ((CapturedShot?) -> Void)?
-    var onWindow: ((WindowInfo, CapturedShot?) -> Void)?
+    var onSelect: ((Selection?) -> Void)?
     var onToggleWindowMode: (() -> Void)?
+    var onToggleVideoMode: (() -> Void)?
     var windowMode = false { didSet { needsDisplay = true } }
+    var videoMode = false { didSet { needsDisplay = true } }
     private var start: NSPoint?
     private var current: NSPoint?
     private var mouse: NSPoint?
     private var finished = false
 
-    init(frame: NSRect, image: CGImage, screenFrame: CGRect, windows: [WindowInfo]) {
+    init(frame: NSRect, image: CGImage, screenFrame: CGRect, displayID: CGDirectDisplayID, windows: [WindowInfo]) {
         self.image = image
         self.screenFrame = screenFrame
+        self.displayID = displayID
         self.windows = windows
         self.nsImage = NSImage(cgImage: image, size: frame.size)
         super.init(frame: frame)
@@ -223,7 +296,6 @@ final class SelectionView: NSView {
     private var globalOrigin: CGPoint { CGPoint(x: screenFrame.minX, y: screenTop) }
 
     private func viewRect(_ global: CGRect) -> NSRect { global.offsetBy(dx: -globalOrigin.x, dy: -globalOrigin.y) }
-    private func globalRect(_ view: NSRect) -> CGRect { view.offsetBy(dx: globalOrigin.x, dy: globalOrigin.y) }
 
     /// The window under the mouse in window mode (tiny windows such as status widgets are skipped).
     private var hoveredWindow: WindowInfo? {
@@ -262,9 +334,9 @@ final class SelectionView: NSView {
         dim.fill()
 
         if let sel = selection {
-            NSColor.white.setStroke()
-            let border = NSBezierPath(rect: sel.insetBy(dx: -0.5, dy: -0.5))
-            border.lineWidth = 1
+            (videoMode ? NSColor.systemRed : NSColor.white).setStroke()
+            let border = NSBezierPath(rect: sel.insetBy(dx: videoMode ? -1.5 : -0.5, dy: videoMode ? -1.5 : -0.5))
+            border.lineWidth = videoMode ? 3 : 1
             border.stroke()
             let w = Int((sel.width * pixelScale).rounded()), h = Int((sel.height * pixelScale).rounded())
             drawLabel("\(w) × \(h)", below: sel)
@@ -278,8 +350,11 @@ final class SelectionView: NSView {
         }
         if let m = mouse { drawLoupe(at: m) }
         if selection == nil {
-            drawHint(L("Drag: area  ·  Click: whole screen  ·  Space: window",
-                       "Ziehen: Bereich  ·  Klick: ganzer Bildschirm  ·  Leertaste: Fenster"))
+            drawHint(videoMode
+                     ? L("Video  ·  Drag: area  ·  Click: whole screen  ·  Space: window  ·  V: screenshot",
+                         "Video  ·  Ziehen: Bereich  ·  Klick: ganzer Bildschirm  ·  Leertaste: Fenster  ·  V: Screenshot")
+                     : L("Drag: area  ·  Click: whole screen  ·  Space: window  ·  V: video",
+                         "Ziehen: Bereich  ·  Klick: ganzer Bildschirm  ·  Leertaste: Fenster  ·  V: Video"))
         }
     }
 
@@ -291,16 +366,21 @@ final class SelectionView: NSView {
         dim.fill()
         if let w = target {
             let r = viewRect(w.bounds)
-            NSColor.systemBlue.withAlphaComponent(0.18).setFill()
+            let tint: NSColor = videoMode ? .systemRed : .systemBlue
+            tint.withAlphaComponent(0.18).setFill()
             r.fill()
-            NSColor.systemBlue.setStroke()
+            tint.setStroke()
             let border = NSBezierPath(rect: r.insetBy(dx: 1.5, dy: 1.5))
             border.lineWidth = 3
             border.stroke()
             let app = NSRunningApplication(processIdentifier: w.pid)?.localizedName ?? w.owner
             drawLabel("\(app)  ·  \(Int(w.bounds.width)) × \(Int(w.bounds.height))", below: r.intersection(bounds))
         }
-        drawHint(L("Click: window  ·  Space: back to area", "Klick: Fenster  ·  Leertaste: zurück zum Bereich"))
+        drawHint(videoMode
+                 ? L("Video  ·  Click: window  ·  Space: back to area  ·  V: screenshot",
+                     "Video  ·  Klick: Fenster  ·  Leertaste: zurück zum Bereich  ·  V: Screenshot")
+                 : L("Click: window  ·  Space: back to area  ·  V: video",
+                     "Klick: Fenster  ·  Leertaste: zurück zum Bereich  ·  V: Video"))
     }
 
     /// Small pill at the bottom of the screen that says what a click or key does.
@@ -312,7 +392,7 @@ final class SelectionView: NSView {
         let size = (text as NSString).size(withAttributes: attrs)
         let box = NSRect(x: bounds.midX - size.width / 2 - 14, y: bounds.maxY - size.height - 48,
                          width: size.width + 28, height: size.height + 12)
-        NSColor.black.withAlphaComponent(0.6).setFill()
+        (videoMode ? NSColor.systemRed.blended(withFraction: 0.35, of: .black)! : NSColor.black).withAlphaComponent(0.7).setFill()
         NSBezierPath(roundedRect: box, xRadius: box.height / 2, yRadius: box.height / 2).fill()
         (text as NSString).draw(at: NSPoint(x: box.minX + 14, y: box.minY + 6), withAttributes: attrs)
     }
@@ -395,17 +475,15 @@ final class SelectionView: NSView {
         if windowMode {
             mouse = point(event)
             if let w = hoveredWindow {
-                guard !finished else { return }
-                finished = true
-                onWindow?(w, shot(for: viewRect(w.bounds).intersection(bounds)))
+                finish(.window(w))
             } else {
-                finish(bounds) // no window under the mouse (desktop): whole screen
+                finish(.area(bounds)) // no window under the mouse (desktop): whole screen
             }
             return
         }
         guard let sel = selection else { return }
         // A plain click (no drag) captures the whole screen.
-        finish(sel.width < 4 && sel.height < 4 ? bounds : sel)
+        finish(.area(sel.width < 4 && sel.height < 4 ? bounds : sel))
     }
 
     override func rightMouseDown(with event: NSEvent) { finish(nil) }
@@ -414,23 +492,16 @@ final class SelectionView: NSView {
         switch event.keyCode {
         case 53: finish(nil)                                   // Esc
         case 49 where start == nil: onToggleWindowMode?()      // Space (not while dragging)
+        case 9 where start == nil: onToggleVideoMode?()        // V
         default: super.keyDown(with: event)
         }
     }
 
-    private func finish(_ rect: NSRect?) {
+    private func finish(_ target: Selection.Target?) {
         guard !finished else { return }
         finished = true
-        onFinish?(rect.flatMap(shot(for:)))
-    }
-
-    /// The frozen screen cropped to `rect` (view coordinates).
-    private func shot(for rect: NSRect) -> CapturedShot? {
-        guard !rect.isEmpty else { return nil }
-        let s = pixelScale
-        let px = CGRect(x: rect.minX * s, y: rect.minY * s, width: rect.width * s, height: rect.height * s).integral
-        guard let cropped = image.cropping(to: px) else { return nil }
-        let global = globalRect(rect)
-        return CapturedShot(image: cropped, scale: s, globalRect: global)
+        onSelect?(target.map {
+            Selection(target: $0, displayID: displayID, screenFrame: screenFrame, globalOrigin: globalOrigin, frozen: image)
+        })
     }
 }

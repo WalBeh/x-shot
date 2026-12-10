@@ -8,6 +8,8 @@ A small menu-bar app in Swift/AppKit. It has no dependencies, needs no account, 
 - **Region, window or whole screen**: drag for a region, press Space and click for a single window, click for the
   whole screen.
 - **Clipboard first**: the capture is on the clipboard the moment you let go, before the editor opens.
+- **Short videos**: press V in the capture overlay to record a region, window or screen as a silent MP4 instead.
+  Clicks are shown on macOS 15+. Trim it afterwards; the file lands on the clipboard, ready to paste into a chat.
 - **Annotate**: arrow (straight or curved), rectangle, oval, pen, text, highlighter, pixelate, numbered markers,
   undo/redo. Your last colour and stroke width are remembered.
 - **Clean window shots**: a window is captured on its own, without anything overlapping it and with transparent
@@ -30,7 +32,8 @@ What changed in each version: [CHANGELOG](CHANGELOG.md).
 - **Recognition runs on the Mac.** Text recognition uses Apple's Vision framework. AI naming uses Apple's on-device
   model through the Foundation Models framework; Private Cloud Compute is not used.
 - **What x-shot stores, and where:**
-  - Screenshots go to `~/Pictures/x-shot/`, or the folder you choose.
+  - Screenshots and videos go to `~/Pictures/x-shot/`, or the folder you choose. With saving turned off, videos go to
+    a temporary folder, because the clipboard holds the file.
   - Settings are kept in `~/Library/Preferences/dev.xshot.app.plist`.
   - macOS keeps compiled on-device recognition models in `~/Library/Caches/dev.xshot.app`.
   - Nothing else is written.
@@ -43,7 +46,8 @@ What changed in each version: [CHANGELOG](CHANGELOG.md).
 x-shot asks for two permissions. macOS lets only you grant them, and you can revoke them at any time in
 System Settings → Privacy & Security:
 
-- **Screen & System Audio Recording** is required. macOS asks on the first capture. x-shot records no audio.
+- **Screen & System Audio Recording** is required. macOS asks on the first capture. Videos are silent:
+  x-shot records no microphone and no system audio.
 - **Automation → your browser** is optional. macOS asks once, when x-shot first reads the active tab's address for the
   file name. To turn it off, use Settings → File name.
 
@@ -79,7 +83,14 @@ After ⌃6 or ⌃⇧6:
 | Drag | A region |
 | Click | The whole screen |
 | Space, then click a window | That window on its own (press Space again to go back to region mode) |
+| V, then any of the above | A video instead of a screenshot (press V again to switch back). A window video records the window's area of the screen, so menus and popovers are in it |
 | Esc or right-click | Nothing (cancels) |
+
+While recording, a red frame marks the area, with a small red badge showing the running time. Stop with ⌃6
+(or ⌃⇧6), or click the badge. Neither is in the video. After ⌃6, a preview opens with a trim bar: **Trim** cuts the start and end, **Cancel**
+keeps the whole recording. After ⌃⇧6 there is no preview. The video is silent (no microphone, no system audio), H.264,
+30 fps, at screen-point resolution. It is saved next to the screenshots and its file is put on the clipboard, so you
+can paste it straight into Slack or WhatsApp.
 
 Editor keys:
 - **Tools:** `V` select/move, `A` arrow, `R` rectangle, `O` oval, `P` pen, `T` text, `H` highlight, `B` pixelate,
@@ -131,6 +142,7 @@ GitHub release with the zip attached. It needs `gh` and a clean working tree, an
 - `x-shot --render-test out.png` renders all annotation types.
 - `x-shot --name-test a.png …` runs text recognition and naming.
 - `open -n -W x-shot.app --args --window-test out.png` captures the frontmost window.
+- `open -n -W x-shot.app --args --record-test out.mp4` records a 640 × 400 area of the main display for 3 seconds.
 - `tools/make-icon.sh` renders the icon from `tools/make-icon.swift` to `Resources/AppIcon.icns`.
 
 ## License

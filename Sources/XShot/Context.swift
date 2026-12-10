@@ -303,8 +303,10 @@ enum FileMetadata {
     /// Stores URL, window title and recognized text as Spotlight-indexed extended attributes.
     /// Nothing when context detection is off; no recognized text once something is pixelated.
     @MainActor
-    static func apply(_ doc: ShotDocument, to url: URL) {
-        guard Settings.detectContext, let c = doc.effectiveContext else { return }
+    static func apply(_ doc: ShotDocument, to url: URL) { apply(doc.effectiveContext, to: url) }
+
+    static func apply(_ context: ShotContext?, to url: URL) {
+        guard Settings.detectContext, let c = context else { return }
         var comment: [String] = []
         if let u = c.url { comment.append(u.absoluteString) }
         if let t = c.windowTitle, !t.isEmpty { comment.append(t) }

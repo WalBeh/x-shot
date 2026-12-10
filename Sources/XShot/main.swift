@@ -1,4 +1,5 @@
 import AppKit
+import ScreenCaptureKit
 
 Settings.registerDefaults()
 
@@ -49,6 +50,28 @@ if let i = args.firstIndex(of: "--window-test"), i + 1 < args.count {
         sema.signal()
     }
     sema.wait()
+    exit(0)
+}
+
+if let i = args.firstIndex(of: "--record-test"), i + 1 < args.count {
+    // Dev check: records a 641 × 401 area of the main display for 3 s with the red frame up, like the app does
+    // (expect a 640 × 400 MP4, and x-shot listed so its own windows are excluded). Needs the screen-recording permission.
+    _ = NSApplication.shared
+    let frame = MainActor.assumeIsolated { RecordingFrame(globalRect: CGRect(x: 100, y: 100, width: 641, height: 401)) {} }
+    let sema = DispatchSemaphore(value: 0)
+    Task.detached {
+        do {
+            let recorder = try await ScreenRecorder.start(display: CGMainDisplayID(), area: CGRect(x: 100.4, y: 100, width: 641, height: 401),
+                                                          to: URL(fileURLWithPath: args[i + 1])) { print("interrupted") }
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            print("x-shot listed (excludable) with frame up: \(content.applications.contains { $0.processID == getpid() })")
+            try await Task.sleep(for: .seconds(3))
+            print("finished: \(await recorder.stop())")
+        } catch { print("record failed: \(error)") }
+        sema.signal()
+    }
+    while sema.wait(timeout: .now()) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    _ = frame
     exit(0)
 }
 

@@ -34,6 +34,34 @@ enum Output {
         FileMetadata.apply(doc, to: url)
     }
 
+    // MARK: Video
+
+    /// Videos need a file even with "save" off (the clipboard holds the file): then a temporary folder.
+    static var videoFolder: URL {
+        Settings.saveToDisk ? Settings.saveFolder
+            : FileManager.default.temporaryDirectory.appendingPathComponent("x-shot", isDirectory: true)
+    }
+
+    /// Renames a finished recording to `base`; returns where it ended up.
+    static func moveVideo(_ url: URL, to base: String) -> URL {
+        guard !isNamed(url, base) else { return url }
+        do {
+            let new = try uniqueURL(for: base, ext: "mp4", in: url.deletingLastPathComponent())
+            try FileManager.default.moveItem(at: url, to: new)
+            return new
+        } catch {
+            report(error)
+            return url
+        }
+    }
+
+    /// Puts a file (not its contents) on the clipboard: chats and Finder paste it as an attachment.
+    static func copyFile(_ url: URL) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.writeObjects([url as NSURL])
+    }
+
     // MARK: Internals
 
     private struct PNG {
@@ -79,13 +107,12 @@ enum Output {
         return rest.isEmpty || (rest.first == "-" && rest.dropFirst().allSatisfy(\.isNumber) && rest.count > 1)
     }
 
-    private static func uniqueURL(for base: String) throws -> URL {
-        let folder = Settings.saveFolder
+    static func uniqueURL(for base: String, ext: String = "png", in folder: URL = Settings.saveFolder) throws -> URL {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var url = folder.appendingPathComponent(base).appendingPathExtension("png")
+        var url = folder.appendingPathComponent(base).appendingPathExtension(ext)
         var n = 2
         while FileManager.default.fileExists(atPath: url.path) {
-            url = folder.appendingPathComponent("\(base)-\(n)").appendingPathExtension("png")
+            url = folder.appendingPathComponent("\(base)-\(n)").appendingPathExtension(ext)
             n += 1
         }
         return url

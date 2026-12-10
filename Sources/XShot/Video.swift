@@ -1,0 +1,191 @@
+import AppKit
+import AVKit
+
+/// Red frame around the area being recorded, with a small badge (running time, "⌃6 to stop", click stops).
+/// The badge matters: on a full menu bar (notch) the menu-bar icon is often hidden. Neither is in the video
+/// (the recorder excludes x-shot's own windows); the frame is click-through.
+final class RecordingFrame: NSWindow {
+    private let badge: RecordingBadge
+
+    init(globalRect r: CGRect, onStop: @escaping () -> Void) {
+        // CG global (top-left origin) -> AppKit (bottom-left origin of the primary screen).
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? r.maxY
+        let area = NSRect(x: r.minX, y: primaryHeight - r.maxY, width: r.width, height: r.height)
+        badge = RecordingBadge(below: area, onStop: onStop)
+        super.init(contentRect: area.insetBy(dx: -4, dy: -4), styleMask: .borderless, backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        ignoresMouseEvents = true
+        isReleasedWhenClosed = false
+        canHide = false // stays while x-shot hides itself to hand the focus back
+        level = .statusBar
+        collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        contentView = FrameView()
+        orderFrontRegardless()
+        badge.orderFrontRegardless()
+    }
+
+    func update(seconds s: Int) { badge.update(seconds: s) }
+
+    override func orderOut(_ sender: Any?) {
+        badge.orderOut(sender)
+        super.orderOut(sender)
+    }
+
+    private final class FrameView: NSView {
+        override func draw(_ dirtyRect: NSRect) {
+            let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: 4, yRadius: 4)
+            path.lineWidth = 3
+            NSColor.systemRed.withAlphaComponent(0.9).setStroke()
+            path.stroke()
+        }
+    }
+}
+
+/// "● 0:12 · ⌃6 to stop" under the bottom-right corner of the area (inside it if there is no room, e.g. full
+/// screen). A click stops; it never takes the focus from the app being recorded.
+private final class RecordingBadge: NSPanel {
+    private let label = NSTextField(labelWithString: "")
+    private let onStop: () -> Void
+
+    init(below area: NSRect, onStop: @escaping () -> Void) {
+        self.onStop = onStop
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        isReleasedWhenClosed = false
+        canHide = false
+        hidesOnDeactivate = false
+        level = .statusBar
+        collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+
+        label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+        label.textColor = .white
+        let pill = NSView()
+        pill.wantsLayer = true
+        pill.layer?.backgroundColor = NSColor.systemRed.withAlphaComponent(0.92).cgColor
+        pill.layer?.cornerRadius = 11
+        pill.toolTip = L("Click to stop recording", "Klicken stoppt die Aufnahme")
+        label.translatesAutoresizingMaskIntoConstraints = false
+        pill.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: pill.leadingAnchor, constant: 10),
+            label.trailingAnchor.constraint(equalTo: pill.trailingAnchor, constant: -10),
+            label.centerYAnchor.constraint(equalTo: pill.centerYAnchor),
+        ])
+        contentView = pill
+        update(seconds: 0)
+
+        // Below the area's bottom-right corner; pulled onto the screen (inside the area) when there is no room.
+        let size = frame.size
+        var origin = NSPoint(x: area.maxX - size.width, y: area.minY - size.height - 8)
+        let screen = NSScreen.screens.first { $0.frame.intersects(area) }?.visibleFrame ?? area
+        origin.x = min(max(origin.x, screen.minX + 8), screen.maxX - size.width - 8)
+        origin.y = min(max(origin.y, screen.minY + 8), screen.maxY - size.height - 8)
+        setFrameOrigin(origin)
+    }
+
+    func update(seconds s: Int) {
+        label.stringValue = String(format: "● %d:%02d  ·  ", s / 60, s % 60) + L("⌃6 to stop", "⌃6 stoppt")
+        setContentSize(NSSize(width: ceil(label.intrinsicContentSize.width) + 20, height: 22))
+    }
+
+    override var canBecomeKey: Bool { false }
+    override func mouseDown(with event: NSEvent) { onStop() }
+}
+
+/// After a recording (⌃6, V): preview with Apple's trim bar. "Trim" cuts the file in place,
+/// "Cancel" keeps it as recorded. Either way the file is already saved and on the clipboard.
+@MainActor
+final class VideoTrimController: NSWindowController, NSWindowDelegate {
+    let url: URL
+    var onTrimmed: ((URL) -> Void)?
+    var onClose: ((VideoTrimController) -> Void)?
+    private let playerView = AVPlayerView()
+
+    init(url: URL) {
+        self.url = url
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 500),
+                              styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+        window.title = url.deletingPathExtension().lastPathComponent
+        window.isReleasedWhenClosed = false
+        window.collectionBehavior = [.moveToActiveSpace]
+        super.init(window: window)
+        window.delegate = self
+        playerView.controlsStyle = .inline
+        playerView.player = AVPlayer(url: url)
+        window.contentView = playerView
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show() {
+        Task {
+            // Window sized to the video (1:1 if it fits), then straight into trimming.
+            let asset = AVURLAsset(url: url)
+            if let track = try? await asset.loadTracks(withMediaType: .video).first,
+               let size = try? await track.load(.naturalSize), let window,
+               let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame {
+                let f = min(1, visible.width * 0.85 / size.width, (visible.height * 0.85 - 80) / size.height)
+                window.setContentSize(NSSize(width: max(480, size.width * f), height: max(270, size.height * f + 80)))
+            }
+            window?.center()
+            showWindow(nil)
+            window?.makeKeyAndOrderFront(nil)
+            window?.orderFrontRegardless() // even if macOS doesn't grant the activation (hotkey from the background)
+            _ = try? await asset.load(.duration)
+            if playerView.canBeginTrimming {
+                trimmingEnded(await playerView.beginTrimming())
+            }
+        }
+    }
+
+    private func trimmingEnded(_ result: AVPlayerViewTrimResult) {
+        guard result == .okButton, let item = playerView.player?.currentItem else { close(); return }
+        let start = item.reversePlaybackEndTime.isValid ? item.reversePlaybackEndTime : .zero
+        let end = item.forwardPlaybackEndTime.isValid ? item.forwardPlaybackEndTime : item.duration
+        guard start > .zero || end < item.duration else { close(); return } // nothing cut
+        playerView.player = nil // let go of the file before replacing it
+        Task {
+            if await Self.trim(url, to: CMTimeRange(start: start, end: end)) {
+                onTrimmed?(url)
+                Feedback.shutter()
+            } else {
+                NSSound.beep()
+            }
+            close()
+        }
+    }
+
+    /// Re-encodes the range (frame-exact, unlike a pass-through cut at keyframes) and replaces the file.
+    private static func trim(_ url: URL, to range: CMTimeRange) async -> Bool {
+        let asset = AVURLAsset(url: url)
+        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else { return false }
+        let tmp = url.deletingLastPathComponent().appendingPathComponent(".x-shot-trim-\(UUID().uuidString).mp4")
+        session.timeRange = range
+        do {
+            if #available(macOS 15.0, *) {
+                try await session.export(to: tmp, as: .mp4)
+            } else {
+                session.outputURL = tmp
+                session.outputFileType = .mp4
+                await session.export()
+                guard session.status == .completed else { throw session.error ?? CocoaError(.fileWriteUnknown) }
+            }
+            _ = try FileManager.default.replaceItemAt(url, withItemAt: tmp)
+            return true
+        } catch {
+            NSLog("x-shot: trim failed: \(error)")
+            try? FileManager.default.removeItem(at: tmp)
+            return false
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        playerView.player?.pause()
+        playerView.player = nil // releases the file, and ends a trim that is still open
+        onClose?(self)
+    }
+}

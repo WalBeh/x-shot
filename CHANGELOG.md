@@ -2,6 +2,20 @@
 
 All notable changes to x-shot. Versions follow [semantic versioning](https://semver.org).
 
+## [0.3.0] - 2026-12-10
+
+### Added
+- **Short videos:** press V in the capture overlay, then drag, click or press Space + click as usual, to record a
+  silent MP4 of a region, the screen or a single window. A red frame with a small badge marks the area and shows
+  the running time. Stop with ⌃6 or a click on the badge. Clicks are shown in the video on macOS 15+.
+  A window video records the window's area of the screen, so menus, popovers and tooltips are in it.
+- **Trim after recording** (⌃6): a preview with Apple's trim bar cuts start and end. ⌃⇧6 skips the preview.
+- The video file goes to the clipboard, ready to paste into chats, and is named from its context like screenshots.
+
+### Changed
+- The capture overlay now returns only the selection; turning it into a still or a recording happens afterwards.
+- New dev check `--record-test out.mp4`.
+
 ## [0.2.2] - 2026-12-10
 
 ### Fixed
@@ -60,6 +74,7 @@ First release.
   macOS 26.
 - Universal build (Apple silicon + Intel), macOS 14 or newer.
 
+[0.3.0]: https://github.com/WalBeh/x-shot/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/WalBeh/x-shot/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/WalBeh/x-shot/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/WalBeh/x-shot/compare/v0.1.0...v0.2.0

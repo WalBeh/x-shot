@@ -10,7 +10,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hotKeys: [HotKey] = []
     private let capture = CaptureController()
     private var editors: [EditorWindowController] = []
+    private var trimmers: [VideoTrimController] = []
     private var settingsWindow: NSWindow?
+    private var menu: NSMenu!
+    private var recording: Recording?
+    /// Between choosing the area and the first frame: ⌃6 must neither start a second capture nor stop yet.
+    private var startingRecording = false
+    private var recordingTimer: Timer?
+
+    /// A running video recording (⌃6, V, select). Stopped by ⌃6 / ⌃⇧6 or a click on the menu-bar icon.
+    private struct Recording {
+        let recorder: ScreenRecorder
+        let frame: RecordingFrame
+        let edit: Bool
+        let date: Date
+        let started = Date()
+        let naming: Task<ShotContext, Never>
+    }
+
+    /// Logout or shutdown during a recording: an unfinished MP4 can't be played, so don't leave it behind.
+    func applicationWillTerminate(_ notification: Notification) {
+        if let url = recording?.recorder.url { try? FileManager.default.removeItem(at: url) }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainMenu.install()
@@ -29,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: "x-shot")
 
-        let menu = NSMenu()
+        menu = NSMenu()
         let edit = NSMenuItem(title: L("Capture area + annotate", "Bereich aufnehmen + annotieren"), action: #selector(captureAndEdit), keyEquivalent: "6")
         edit.keyEquivalentModifierMask = [.control]
         let quick = NSMenuItem(title: L("Capture area to clipboard only", "Bereich nur in die Zwischenablage"), action: #selector(captureQuick), keyEquivalent: "6")
@@ -85,12 +106,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func captureQuick() { startCapture(edit: false) }
 
     private func startCapture(edit: Bool) {
-        guard !capture.isActive else { return }
+        if recording != nil { stopRecording(); return } // the same hotkey stops a recording
+        guard !capture.isActive, !startingRecording else { return }
         let front = NSWorkspace.shared.frontmostApplication
 
-        capture.start { [weak self] shot in
+        capture.start { [weak self] result in
             guard let self else { return }
-            guard let shot else { self.restoreFocusIfIdle(); return }
+            let shot: CapturedShot
+            switch result {
+            case nil:
+                self.restoreFocusIfIdle()
+                return
+            case let .video(displayID, area, first):
+                self.startRecording(display: displayID, area: area, first: first, front: front, edit: edit)
+                return
+            case let .still(still):
+                shot = still
+            }
             let context = ContextDetector.initial(window: shot.window, frontApp: front)
             let doc = ShotDocument(image: shot.image, scale: shot.scale, baseName: "", isWindow: shot.isWindow)
             doc.context = context
@@ -111,6 +143,115 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.editors.first { $0.doc === doc }?.window?.title = doc.baseName
             }
         }
+    }
+
+    // MARK: Video
+
+    private func startRecording(display: CGDirectDisplayID, area: CGRect, first: CapturedShot,
+                                front: NSRunningApplication?, edit: Bool) {
+        startingRecording = true
+        let date = Date()
+        let context = ContextDetector.initial(window: first.window, frontApp: front)
+        // Name it from the first frame while recording.
+        let naming = Task { await ContextDetector.enrich(context, image: first.image) }
+        // The frame is up before the stream starts: x-shot then owns an on-screen window, which is what lets
+        // ScreenCaptureKit list (and exclude) it.
+        let frame = RecordingFrame(globalRect: first.globalRect) { [weak self] in self?.stopRecording() }
+        restoreFocusIfIdle() // hand the screen back to the app being recorded
+        Task {
+            defer { startingRecording = false }
+            try? await Task.sleep(for: .milliseconds(50)) // let the frame reach the window server first
+            do {
+                let url = try Output.uniqueURL(for: Naming.baseName(date: date, context: context), ext: "mp4", in: Output.videoFolder)
+                let recorder = try await ScreenRecorder.start(display: display, area: area, to: url) {
+                    DispatchQueue.main.async { MainActor.assumeIsolated { (NSApp.delegate as? AppDelegate)?.stopRecording() } }
+                }
+                recording = Recording(recorder: recorder, frame: frame, edit: edit, date: date, naming: naming)
+                showRecordingState(true)
+            } catch {
+                frame.orderOut(nil)
+                naming.cancel()
+                Alerts.show(L("Recording failed", "Aufnahme fehlgeschlagen"), error.localizedDescription)
+            }
+        }
+    }
+
+    @objc private func stopRecordingAction() { stopRecording() }
+
+    private func stopRecording() {
+        guard let rec = recording else { return }
+        recording = nil
+        showRecordingState(false)
+        rec.frame.orderOut(nil)
+        Task {
+            guard await rec.recorder.stop() else {
+                Alerts.show(L("Recording failed", "Aufnahme fehlgeschlagen"),
+                            L("Nothing was recorded.", "Es wurde nichts aufgenommen."))
+                return
+            }
+            let context = await rec.naming.value
+            let url = Output.moveVideo(rec.recorder.url, to: Naming.baseName(date: rec.date, context: context))
+            FileMetadata.apply(context, to: url)
+            Output.copyFile(url)
+            if rec.edit {
+                openTrimmer(url, context: context)
+            } else {
+                Feedback.shutter()
+            }
+        }
+    }
+
+    /// Recording: red dot and running time in the menu bar; a click stops. Otherwise the normal menu.
+    private func showRecordingState(_ on: Bool) {
+        guard let button = statusItem.button else { return }
+        recordingTimer?.invalidate()
+        recordingTimer = nil
+        if on {
+            statusItem.menu = nil
+            statusItem.length = NSStatusItem.variableLength
+            button.image = NSImage(systemSymbolName: "record.circle.fill", accessibilityDescription: L("Stop recording", "Aufnahme stoppen"))
+            button.contentTintColor = .systemRed
+            button.imagePosition = .imageLeading
+            button.target = self
+            button.action = #selector(stopRecordingAction)
+            button.toolTip = L("Stop recording (⌃6)", "Aufnahme stoppen (⌃6)")
+            button.title = " 0:00"
+            recordingTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let rec = self.recording else { return }
+                    let s = Int(Date().timeIntervalSince(rec.started))
+                    self.statusItem.button?.title = String(format: " %d:%02d", s / 60, s % 60)
+                    rec.frame.update(seconds: s)
+                }
+            }
+        } else {
+            button.title = ""
+            button.imagePosition = .imageOnly
+            button.toolTip = nil
+            button.action = nil
+            button.contentTintColor = nil
+            button.image = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: "x-shot")
+            statusItem.length = NSStatusItem.squareLength
+            statusItem.menu = menu
+        }
+    }
+
+    private func openTrimmer(_ url: URL, context: ShotContext) {
+        let trimmer = VideoTrimController(url: url)
+        trimmer.onTrimmed = { url in
+            FileMetadata.apply(context, to: url) // replacing the file dropped its metadata
+            Output.copyFile(url)
+        }
+        trimmer.onClose = { [weak self] t in
+            guard let self else { return }
+            self.trimmers.removeAll { $0 === t }
+            self.restoreFocusIfIdle()
+        }
+        trimmers.append(trimmer)
+        // x-shot hid itself while recording, to hand the focus back: a hidden app shows no windows.
+        NSApp.unhide(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        trimmer.show()
     }
 
     // MARK: Editor
@@ -139,7 +280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Hand focus back to the previous app so ⌘V works right away.
     private func restoreFocusIfIdle() {
-        let busy = !editors.isEmpty || (settingsWindow?.isVisible ?? false)
+        let busy = !editors.isEmpty || !trimmers.isEmpty || (settingsWindow?.isVisible ?? false)
         if !busy { NSApp.hide(nil) }
     }
 
