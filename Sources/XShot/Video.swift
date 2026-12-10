@@ -135,7 +135,10 @@ final class VideoTrimController: NSWindowController, NSWindowDelegate {
             showWindow(nil)
             window?.makeKeyAndOrderFront(nil)
             window?.orderFrontRegardless() // even if macOS doesn't grant the activation (hotkey from the background)
-            _ = try? await asset.load(.duration)
+            // The player needs a moment (~0.3 s) before it can trim; asking once right away just shows a player.
+            for _ in 0..<100 where !playerView.canBeginTrimming && playerView.player?.currentItem?.status != .failed {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
             if playerView.canBeginTrimming {
                 trimmingEnded(await playerView.beginTrimming())
             }
