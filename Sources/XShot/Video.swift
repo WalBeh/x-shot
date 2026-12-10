@@ -159,20 +159,40 @@ final class VideoTrimController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    /// Re-encodes the range (frame-exact, unlike a pass-through cut at keyframes) and replaces the file.
+    /// Re-encodes the range (frame-exact, unlike a pass-through cut at keyframes) with the recorder's settings,
+    /// so a trimmed video stays as small as the recording, and replaces the file.
     private static func trim(_ url: URL, to range: CMTimeRange) async -> Bool {
-        let asset = AVURLAsset(url: url)
-        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else { return false }
         let tmp = url.deletingLastPathComponent().appendingPathComponent(".x-shot-trim-\(UUID().uuidString).mp4")
-        session.timeRange = range
         do {
-            if #available(macOS 15.0, *) {
-                try await session.export(to: tmp, as: .mp4)
-            } else {
-                session.outputURL = tmp
-                session.outputFileType = .mp4
-                await session.export()
-                guard session.status == .completed else { throw session.error ?? CocoaError(.fileWriteUnknown) }
+            let asset = AVURLAsset(url: url)
+            guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let size = try await track.load(.naturalSize)
+            let reader = try AVAssetReader(asset: asset)
+            reader.timeRange = range
+            let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            ])
+            output.alwaysCopiesSampleData = false
+            reader.add(output)
+            let writer = try AVAssetWriter(outputURL: tmp, fileType: .mp4)
+            let input = AVAssetWriterInput(mediaType: .video, outputSettings:
+                ScreenRecorder.videoSettings(width: Int(size.width), height: Int(size.height)))
+            writer.add(input)
+            guard reader.startReading(), writer.startWriting() else {
+                throw reader.error ?? writer.error ?? CocoaError(.fileWriteUnknown)
+            }
+            writer.startSession(atSourceTime: range.start)
+            let pump = TrimPump(output: output, input: input)
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                pump.run { done.resume() }
+            }
+            writer.endSession(atSourceTime: range.end)
+            await writer.finishWriting()
+            guard reader.status == .completed, writer.status == .completed else {
+                reader.cancelReading()
+                throw writer.error ?? reader.error ?? CocoaError(.fileWriteUnknown)
             }
             _ = try FileManager.default.replaceItemAt(url, withItemAt: tmp)
             return true
@@ -187,5 +207,29 @@ final class VideoTrimController: NSWindowController, NSWindowDelegate {
         playerView.player?.pause()
         playerView.player = nil // releases the file, and ends a trim that is still open
         onClose?(self)
+    }
+}
+
+/// Feeds decoded frames from the reader to the writer on its own queue until the range is done.
+private final class TrimPump: @unchecked Sendable {
+    private let output: AVAssetReaderTrackOutput
+    private let input: AVAssetWriterInput
+    private let queue = DispatchQueue(label: "x-shot.trim")
+
+    init(output: AVAssetReaderTrackOutput, input: AVAssetWriterInput) {
+        self.output = output
+        self.input = input
+    }
+
+    func run(finished: @escaping @Sendable () -> Void) {
+        input.requestMediaDataWhenReady(on: queue) { [self] in
+            while input.isReadyForMoreMediaData {
+                guard let sample = output.copyNextSampleBuffer(), input.append(sample) else {
+                    input.markAsFinished()
+                    finished()
+                    return
+                }
+            }
+        }
     }
 }

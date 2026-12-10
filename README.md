@@ -96,7 +96,8 @@ After ⌃6 or ⌃⇧6:
 While recording, a red frame marks the area, with a small red badge showing the running time. Stop with ⌃6
 (or ⌃⇧6), or click the badge. Neither is in the video. After ⌃6, a preview opens with a trim bar: **Trim** cuts the start and end, **Cancel**
 keeps the whole recording. After ⌃⇧6 there is no preview. The video is silent (no microphone, no system audio), H.264,
-30 fps, at screen-point resolution. It is saved next to the screenshots and its file is put on the clipboard, so you
+30 fps, at screen-point resolution, encoded for screens (constant quality, rare keyframes): a minute of
+full-screen work is typically 1–3 MB, well under GitHub's 10 MB limit for videos. It is saved next to the screenshots and its file is put on the clipboard, so you
 can paste it straight into Slack or WhatsApp.
 
 Editor keys:

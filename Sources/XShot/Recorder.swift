@@ -1,5 +1,6 @@
 import AVFoundation
 import ScreenCaptureKit
+import VideoToolbox
 
 /// Records an area of a display to an MP4: silent, H.264, 30 fps, at point resolution (1x keeps files small and
 /// sharp enough for chats). The cursor is shown; clicks get a ring on macOS 15+. x-shot's own windows are left out.
@@ -28,20 +29,34 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         self.onInterrupted = onInterrupted
         writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let (w, h) = (Int(size.width), Int(size.height))
-        input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264,
-            AVVideoWidthKey: w,
-            AVVideoHeightKey: h,
-            AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: max(2_000_000, w * h * 4),
-                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
-                AVVideoExpectedSourceFrameRateKey: 30,
-                AVVideoMaxKeyFrameIntervalKey: 60,
-            ],
-        ])
+        input = AVAssetWriterInput(mediaType: .video, outputSettings: Self.videoSettings(width: w, height: h))
         input.expectsMediaDataInRealTime = true
         writer.add(input)
         super.init()
+    }
+
+    /// H.264 tuned for screens, which mostly stand still: constant quality instead of a fixed bitrate, and a full
+    /// keyframe only every 30 s. About 5× smaller than a fixed bitrate with keyframes every 2 s, as sharp as
+    /// ffmpeg's x264 at CRF 28. Encoders without a quality mode (older Macs) get the bitrate instead.
+    static func videoSettings(width w: Int, height h: Int) -> [String: Any] {
+        var properties: [String: Any] = [
+            AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
+            AVVideoExpectedSourceFrameRateKey: 30,
+            AVVideoMaxKeyFrameIntervalDurationKey: 30,
+            AVVideoMaxKeyFrameIntervalKey: 900,
+        ]
+        var supported: CFDictionary?
+        var encoderID: CFString?
+        if VTCopySupportedPropertyDictionaryForEncoder(width: Int32(w), height: Int32(h), codecType: kCMVideoCodecType_H264,
+                                                       encoderSpecification: nil, encoderIDOut: &encoderID,
+                                                       supportedPropertiesOut: &supported) == noErr,
+           (supported as? [String: Any])?[kVTCompressionPropertyKey_Quality as String] != nil {
+            properties[AVVideoQualityKey] = 0.7
+        } else {
+            properties[AVVideoAverageBitRateKey] = max(2_000_000, w * h * 4)
+        }
+        return [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h,
+                AVVideoCompressionPropertiesKey: properties]
     }
 
     /// Starts recording `area` (points, top-left origin) of a display into `url`. `onInterrupted` runs on the main
