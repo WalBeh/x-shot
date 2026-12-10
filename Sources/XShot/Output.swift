@@ -35,19 +35,31 @@ enum Output {
         FileMetadata.apply(doc, to: url)
     }
 
-    // MARK: Video
+    /// Writes `doc` to `url` (HEIC or PNG, by its extension) without touching the clipboard. For steps.
+    static func save(_ doc: ShotDocument, to url: URL) -> Bool {
+        guard let png = render(doc) else { return false }
+        do {
+            try (url.pathExtension == "heic" ? heic(png) : png.data).write(to: url, options: .atomic)
+            return true
+        } catch {
+            report(error)
+            return false
+        }
+    }
 
-    /// Videos need a file even with "save" off (the clipboard holds the file): then a temporary folder.
+    // MARK: Video and steps
+
+    /// Videos and steps need files even with "save" off (the clipboard holds the files): then a temporary folder.
     static var videoFolder: URL {
         Settings.saveToDisk ? Settings.saveFolder
             : FileManager.default.temporaryDirectory.appendingPathComponent("x-shot", isDirectory: true)
     }
 
-    /// Renames a finished recording to `base`; returns where it ended up.
-    static func moveVideo(_ url: URL, to base: String) -> URL {
+    /// Renames a finished recording (a video, or the folder of steps) to `base`; returns where it ended up.
+    static func move(_ url: URL, to base: String) -> URL {
         guard !isNamed(url, base) else { return url }
         do {
-            let new = try uniqueURL(for: base, ext: "mp4", in: url.deletingLastPathComponent())
+            let new = try uniqueURL(for: base, ext: url.pathExtension, in: url.deletingLastPathComponent())
             try FileManager.default.moveItem(at: url, to: new)
             return new
         } catch {
@@ -57,10 +69,12 @@ enum Output {
     }
 
     /// Puts a file (not its contents) on the clipboard: chats and Finder paste it as an attachment.
-    static func copyFile(_ url: URL) {
+    static func copyFile(_ url: URL) { copyFiles([url]) }
+
+    static func copyFiles(_ urls: [URL]) {
         let pb = NSPasteboard.general
         pb.clearContents()
-        pb.writeObjects([url as NSURL])
+        pb.writeObjects(urls.map { $0 as NSURL })
     }
 
     // MARK: Internals
@@ -129,12 +143,17 @@ enum Output {
         return rest.isEmpty || (rest.first == "-" && rest.dropFirst().allSatisfy(\.isNumber) && rest.count > 1)
     }
 
+    /// A free name in `folder`; an empty `ext` gives a name for a folder.
     static func uniqueURL(for base: String, ext: String = "png", in folder: URL = Settings.saveFolder) throws -> URL {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var url = folder.appendingPathComponent(base).appendingPathExtension(ext)
+        func named(_ name: String) -> URL {
+            let url = folder.appendingPathComponent(name)
+            return ext.isEmpty ? url : url.appendingPathExtension(ext)
+        }
+        var url = named(base)
         var n = 2
         while FileManager.default.fileExists(atPath: url.path) {
-            url = folder.appendingPathComponent("\(base)-\(n)").appendingPathExtension(ext)
+            url = named("\(base)-\(n)")
             n += 1
         }
         return url

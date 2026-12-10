@@ -10,6 +10,9 @@ A small menu-bar app in Swift/AppKit. It has no dependencies, needs no account, 
 - **Clipboard first**: the capture is on the clipboard the moment you let go, before the editor opens.
 - **Short videos**: press V in the capture overlay to record a region, window or screen as a silent MP4 instead.
   Clicks are shown on macOS 15+. Trim it afterwards; the file lands on the clipboard, ready to paste into a chat.
+- **Steps**: press S in the capture overlay, then work as usual. Every click inside the frame saves a picture of the
+  area as it looked just before the click, with a ring and a number where you clicked. The pictures go into one
+  folder, ready to drag into a ticket, a wiki or a chat.
 - **Annotate**: arrow (straight or curved), rectangle, oval, pen, text, highlighter, pixelate, numbered markers,
   undo/redo. Your last colour and stroke width are remembered.
 - **Clean window shots**: a window is captured on its own, without anything overlapping it and with transparent
@@ -33,8 +36,8 @@ What changed in each version: [CHANGELOG](CHANGELOG.md).
 - **Recognition runs on the Mac.** Text recognition uses Apple's Vision framework. AI naming uses Apple's on-device
   model through the Foundation Models framework; Private Cloud Compute is not used.
 - **What x-shot stores, and where:**
-  - Screenshots and videos go to `~/Pictures/x-shot/`, or the folder you choose. With saving turned off, videos go to
-    a temporary folder, because the clipboard holds the file.
+  - Screenshots, videos and folders of steps go to `~/Pictures/x-shot/`, or the folder you choose. With saving
+    turned off, videos and steps go to a temporary folder, because the clipboard holds the files.
   - Screenshots are saved as PNG, or as HEIC if you turn that on in Settings (about 4× smaller; some websites such
     as GitHub don't accept HEIC). The clipboard always gets PNG.
   - Settings are kept in `~/Library/Preferences/dev.xshot.app.plist`.
@@ -51,6 +54,8 @@ System Settings → Privacy & Security:
 
 - **Screen & System Audio Recording** is required. macOS asks on the first capture. Videos are silent:
   x-shot records no microphone and no system audio.
+  Steps also notice where you click. macOS allows that without any further permission (Accessibility or Input
+  Monitoring are not needed); x-shot doesn't see what you type.
 - **Automation → your browser** is optional. macOS asks once, when x-shot first reads the active tab's address for the
   file name. To turn it off, use Settings → File name.
 
@@ -95,6 +100,7 @@ After ⌃6 or ⌃⇧6:
 | Click | The whole screen |
 | Space, then click a window | That window on its own (press Space again to go back to region mode) |
 | V, then any of the above | A video instead of a screenshot (press V again to switch back). A window video records the window's area of the screen, so menus and popovers are in it |
+| S, then any of the above | Steps: a picture per click instead of a screenshot (press S again to switch back) |
 | Esc or right-click | Nothing (cancels) |
 
 While recording, a red frame marks the area, with a small red badge showing the running time. Stop with ⌃6
@@ -103,6 +109,12 @@ keeps the whole recording. After ⌃⇧6 there is no preview. The video is silen
 30 fps, at screen-point resolution, encoded for screens (constant quality, rare keyframes): a minute of
 full-screen work is typically 1–3 MB, well under GitHub's 10 MB limit for videos. It is saved next to the screenshots and its file is put on the clipboard, so you
 can paste it straight into Slack or WhatsApp.
+
+Steps work the same way, with the number of steps in the badge. Each click inside the red frame saves the area as it
+was just before the click (so a menu the click opens is not yet in it), with a ring and a number in your last colour.
+Clicks outside the frame and the second click of a double-click don't count. When you stop, the folder gets its name
+(`01.png`, `02.png`, … inside), the pictures are on the clipboard as files, and after ⌃6 Finder shows them. Delete a
+wrong step there, or annotate one with *Annotate image…* in the menu.
 
 Editor keys:
 - **Tools:** `V` select/move, `A` arrow, `R` rectangle, `O` oval, `P` pen, `T` text, `H` highlight, `B` pixelate,

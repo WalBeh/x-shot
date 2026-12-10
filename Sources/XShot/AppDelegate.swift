@@ -18,9 +18,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var startingRecording = false
     private var recordingTimer: Timer?
 
-    /// A running video recording (⌃6, V, select). Stopped by ⌃6 / ⌃⇧6 or a click on the menu-bar icon.
+    /// A running video (⌃6, V, select) or steps run (⌃6, S, select). Stopped by ⌃6 / ⌃⇧6, a click on the badge
+    /// or on the menu-bar icon.
     private struct Recording {
-        let recorder: ScreenRecorder
+        enum Kind {
+            case video(ScreenRecorder)
+            case steps(StepRecorder, StepsSession)
+        }
+        let kind: Kind
         let frame: RecordingFrame
         let edit: Bool
         let date: Date
@@ -30,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Logout or shutdown during a recording: an unfinished MP4 can't be played, so don't leave it behind.
     func applicationWillTerminate(_ notification: Notification) {
-        if let url = recording?.recorder.url { try? FileManager.default.removeItem(at: url) }
+        if case let .video(recorder) = recording?.kind { try? FileManager.default.removeItem(at: recorder.url) }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -123,6 +128,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case let .video(displayID, area, first):
                 self.startRecording(display: displayID, area: area, first: first, front: front, edit: edit)
                 return
+            case let .steps(displayID, area, first):
+                self.startSteps(display: displayID, area: area, first: first, front: front, edit: edit)
+                return
             case let .still(still):
                 shot = still
             }
@@ -169,7 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let recorder = try await ScreenRecorder.start(display: display, area: area, to: url) {
                     DispatchQueue.main.async { MainActor.assumeIsolated { (NSApp.delegate as? AppDelegate)?.stopRecording() } }
                 }
-                recording = Recording(recorder: recorder, frame: frame, edit: edit, date: date, naming: naming)
+                recording = Recording(kind: .video(recorder), frame: frame, edit: edit, date: date, naming: naming)
                 showRecordingState(true)
             } catch {
                 frame.orderOut(nil)
@@ -179,6 +187,67 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // MARK: Steps
+
+    /// Like a video, but every click in the area saves a picture into one folder (see StepRecorder).
+    private func startSteps(display: CGDirectDisplayID, area: CGRect, first: CapturedShot,
+                            front: NSRunningApplication?, edit: Bool) {
+        startingRecording = true
+        let date = Date()
+        let context = ContextDetector.initial(window: first.window, frontApp: front)
+        let naming = Task { await ContextDetector.enrich(context, image: first.image) }
+        let frame = RecordingFrame(globalRect: first.globalRect) { [weak self] in self?.stopRecording() }
+        frame.update(steps: 0)
+        restoreFocusIfIdle()
+        Task {
+            defer { startingRecording = false }
+            try? await Task.sleep(for: .milliseconds(50)) // let the frame reach the window server first
+            do {
+                let folder = try Output.uniqueURL(for: Naming.baseName(date: date, context: context), ext: "",
+                                                  in: Output.videoFolder)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let session = StepsSession(folder: folder)
+                let button = statusItem.button
+                session.onCount = { n in
+                    frame.update(steps: n)
+                    button?.title = " \(n)"
+                }
+                let recorder = try await StepRecorder.start(
+                    display: display, area: area, globalRect: first.globalRect, scale: first.scale,
+                    onStep: { step in MainActor.assumeIsolated { session.add(step) } },
+                    onInterrupted: {
+                        DispatchQueue.main.async { MainActor.assumeIsolated { (NSApp.delegate as? AppDelegate)?.stopRecording() } }
+                    })
+                recording = Recording(kind: .steps(recorder, session), frame: frame, edit: edit, date: date, naming: naming)
+                showRecordingState(true)
+            } catch {
+                frame.orderOut(nil)
+                naming.cancel()
+                Alerts.show(L("Recording failed", "Aufnahme fehlgeschlagen"), error.localizedDescription)
+            }
+        }
+    }
+
+    /// Steps done: name the folder, put the pictures on the clipboard (as files) and, with ⌃6, show them in Finder.
+    private func finishSteps(_ rec: Recording, _ recorder: StepRecorder, _ session: StepsSession) async {
+        await recorder.stop()
+        guard !session.files.isEmpty else {
+            try? FileManager.default.removeItem(at: session.folder)
+            Alerts.show(L("No steps", "Keine Schritte"),
+                        L("Steps are recorded by clicking inside the red frame.",
+                          "Schritte entstehen durch Klicks im roten Rahmen."))
+            return
+        }
+        let context = await rec.naming.value
+        session.moveFolder(to: Naming.baseName(date: rec.date, context: context))
+        for url in session.files { FileMetadata.apply(context, to: url) }
+        Output.copyFiles(session.files)
+        Feedback.shutter()
+        if rec.edit { NSWorkspace.shared.activateFileViewerSelecting(session.files) }
+    }
+
+    // MARK: Stop
+
     @objc private func stopRecordingAction() { stopRecording() }
 
     private func stopRecording() {
@@ -186,14 +255,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recording = nil
         showRecordingState(false)
         rec.frame.orderOut(nil)
+        let recorder: ScreenRecorder
+        switch rec.kind {
+        case let .video(video):
+            recorder = video
+        case let .steps(steps, session):
+            Task { await finishSteps(rec, steps, session) }
+            return
+        }
         Task {
-            guard await rec.recorder.stop() else {
+            guard await recorder.stop() else {
                 Alerts.show(L("Recording failed", "Aufnahme fehlgeschlagen"),
                             L("Nothing was recorded.", "Es wurde nichts aufgenommen."))
                 return
             }
             let context = await rec.naming.value
-            let url = Output.moveVideo(rec.recorder.url, to: Naming.baseName(date: rec.date, context: context))
+            let url = Output.move(recorder.url, to: Naming.baseName(date: rec.date, context: context))
             FileMetadata.apply(context, to: url)
             Output.copyFile(url)
             if rec.edit {
@@ -218,6 +295,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button.target = self
             button.action = #selector(stopRecordingAction)
             button.toolTip = L("Stop recording (⌃6)", "Aufnahme stoppen (⌃6)")
+            guard case .video = recording?.kind else {
+                button.title = " 0" // steps: the count, updated per step
+                return
+            }
             button.title = " 0:00"
             recordingTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {

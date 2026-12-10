@@ -52,11 +52,18 @@ struct Selection {
     }
 }
 
+/// What the overlay makes of a selection: a screenshot, or (V) a video, or (S) one picture per click.
+enum CaptureMode {
+    case still, video, steps
+}
+
 enum CaptureResult {
     case still(CapturedShot)
     /// V was on: record this area of a display (view points, top-left origin). `shot` is the frozen first frame
     /// (for naming and the frame position); `shot.window` is set.
     case video(displayID: CGDirectDisplayID, area: CGRect, shot: CapturedShot)
+    /// S was on: watch this area for clicks, like `video`.
+    case steps(displayID: CGDirectDisplayID, area: CGRect, shot: CapturedShot)
 }
 
 /// Freezes every display, shows a selection overlay on each, returns a still or what to record.
@@ -109,12 +116,12 @@ final class CaptureController {
 
     private func showOverlays(_ frozen: [(NSScreen, CGImage)]) {
         windowMode = false
-        videoMode = false
+        mode = .still
         for (screen, image) in frozen {
             let overlay = SelectionWindow(screen: screen, image: image, windows: windows)
             overlay.selectionView.onSelect = { [weak self] selection in self?.select(selection) }
-            overlay.selectionView.onToggleWindowMode = { [weak self] in self?.toggle(window: true) }
-            overlay.selectionView.onToggleVideoMode = { [weak self] in self?.toggle(window: false) }
+            overlay.selectionView.onToggleWindowMode = { [weak self] in self?.toggleWindowMode() }
+            overlay.selectionView.onToggleMode = { [weak self] in self?.toggle($0) }
             overlays.append(overlay)
         }
         NSApp.activate(ignoringOtherApps: true)
@@ -123,23 +130,25 @@ final class CaptureController {
         (overlays.first { $0.frame.contains(mouse) } ?? overlays.first)?.makeKey()
     }
 
-    /// Space: area ⇄ single window (like ⌘⇧4, Space). V: still ⇄ video.
+    /// Space: area ⇄ single window (like ⌘⇧4, Space). V: still ⇄ video. S: still ⇄ steps.
     private var windowMode = false
-    private var videoMode = false
+    private var mode = CaptureMode.still
 
-    private func toggle(window: Bool) {
-        if window { windowMode.toggle() } else { videoMode.toggle() }
-        overlays.forEach {
-            $0.selectionView.windowMode = windowMode
-            $0.selectionView.videoMode = videoMode
-        }
+    private func toggleWindowMode() {
+        windowMode.toggle()
+        overlays.forEach { $0.selectionView.windowMode = windowMode }
+    }
+
+    private func toggle(_ m: CaptureMode) {
+        mode = mode == m ? .still : m
+        overlays.forEach { $0.selectionView.mode = mode }
     }
 
     private func select(_ selection: Selection?) {
         overlays.forEach { $0.orderOut(nil) }
         guard let selection else { finish(nil); return }
-        if videoMode {
-            // A window video records the window's area of the screen, not the window alone: menus, popovers and
+        if mode != .still {
+            // A window video (or steps) records the window's area of the screen, not the window alone: menus, popovers and
             // tooltips are separate windows and would be missing — exactly what a bug clip needs to show.
             guard var shot = selection.frozenShot else { finish(nil); return }
             if case let .window(window) = selection.target {
@@ -148,7 +157,8 @@ final class CaptureController {
             } else {
                 shot.window = WindowList.window(under: shot.globalRect, in: windows)
             }
-            finish(.video(displayID: selection.displayID, area: selection.viewRect, shot: shot))
+            finish(mode == .video ? .video(displayID: selection.displayID, area: selection.viewRect, shot: shot)
+                                  : .steps(displayID: selection.displayID, area: selection.viewRect, shot: shot))
             return
         }
         guard case let .window(window) = selection.target else {
@@ -263,9 +273,11 @@ final class SelectionView: NSView {
     private let windows: [WindowInfo]
     var onSelect: ((Selection?) -> Void)?
     var onToggleWindowMode: (() -> Void)?
-    var onToggleVideoMode: (() -> Void)?
+    var onToggleMode: ((CaptureMode) -> Void)?
     var windowMode = false { didSet { needsDisplay = true } }
-    var videoMode = false { didSet { needsDisplay = true } }
+    var mode = CaptureMode.still { didSet { needsDisplay = true } }
+    /// Video and steps both run on after the selection: drawn in red.
+    private var records: Bool { mode != .still }
     private var start: NSPoint?
     private var current: NSPoint?
     private var mouse: NSPoint?
@@ -334,9 +346,9 @@ final class SelectionView: NSView {
         dim.fill()
 
         if let sel = selection {
-            (videoMode ? NSColor.systemRed : NSColor.white).setStroke()
-            let border = NSBezierPath(rect: sel.insetBy(dx: videoMode ? -1.5 : -0.5, dy: videoMode ? -1.5 : -0.5))
-            border.lineWidth = videoMode ? 3 : 1
+            (records ? NSColor.systemRed : NSColor.white).setStroke()
+            let border = NSBezierPath(rect: sel.insetBy(dx: records ? -1.5 : -0.5, dy: records ? -1.5 : -0.5))
+            border.lineWidth = records ? 3 : 1
             border.stroke()
             let w = Int((sel.width * pixelScale).rounded()), h = Int((sel.height * pixelScale).rounded())
             drawLabel("\(w) × \(h)", below: sel)
@@ -349,13 +361,7 @@ final class SelectionView: NSView {
             cross.stroke()
         }
         if let m = mouse { drawLoupe(at: m) }
-        if selection == nil {
-            drawHint(videoMode
-                     ? L("Video  ·  Drag: area  ·  Click: whole screen  ·  Space: window  ·  V: screenshot",
-                         "Video  ·  Ziehen: Bereich  ·  Klick: ganzer Bildschirm  ·  Leertaste: Fenster  ·  V: Screenshot")
-                     : L("Drag: area  ·  Click: whole screen  ·  Space: window  ·  V: video",
-                         "Ziehen: Bereich  ·  Klick: ganzer Bildschirm  ·  Leertaste: Fenster  ·  V: Video"))
-        }
+        if selection == nil { drawHint(hint(window: false)) }
     }
 
     private func drawWindowMode() {
@@ -366,7 +372,7 @@ final class SelectionView: NSView {
         dim.fill()
         if let w = target {
             let r = viewRect(w.bounds)
-            let tint: NSColor = videoMode ? .systemRed : .systemBlue
+            let tint: NSColor = records ? .systemRed : .systemBlue
             tint.withAlphaComponent(0.18).setFill()
             r.fill()
             tint.setStroke()
@@ -376,11 +382,23 @@ final class SelectionView: NSView {
             let app = NSRunningApplication(processIdentifier: w.pid)?.localizedName ?? w.owner
             drawLabel("\(app)  ·  \(Int(w.bounds.width)) × \(Int(w.bounds.height))", below: r.intersection(bounds))
         }
-        drawHint(videoMode
-                 ? L("Video  ·  Click: window  ·  Space: back to area  ·  V: screenshot",
-                     "Video  ·  Klick: Fenster  ·  Leertaste: zurück zum Bereich  ·  V: Screenshot")
-                 : L("Click: window  ·  Space: back to area  ·  V: video",
-                     "Klick: Fenster  ·  Leertaste: zurück zum Bereich  ·  V: Video"))
+        drawHint(hint(window: true))
+    }
+
+    /// What a click or key does now, e.g. "Video  ·  Drag: area  ·  …  ·  V: screenshot  ·  S: steps".
+    private func hint(window: Bool) -> String {
+        let prefix = switch mode {
+        case .still: ""
+        case .video: L("Video", "Video") + "  ·  "
+        case .steps: L("Steps: a picture per click", "Schritte: ein Bild pro Klick") + "  ·  "
+        }
+        let body = window
+            ? L("Click: window  ·  Space: back to area", "Klick: Fenster  ·  Leertaste: zurück zum Bereich")
+            : L("Drag: area  ·  Click: whole screen  ·  Space: window",
+                "Ziehen: Bereich  ·  Klick: ganzer Bildschirm  ·  Leertaste: Fenster")
+        let v = mode == .video ? L("V: screenshot", "V: Screenshot") : L("V: video", "V: Video")
+        let s = mode == .steps ? L("S: screenshot", "S: Screenshot") : L("S: steps", "S: Schritte")
+        return prefix + body + "  ·  " + v + "  ·  " + s
     }
 
     /// Small pill at the bottom of the screen that says what a click or key does.
@@ -392,7 +410,7 @@ final class SelectionView: NSView {
         let size = (text as NSString).size(withAttributes: attrs)
         let box = NSRect(x: bounds.midX - size.width / 2 - 14, y: bounds.maxY - size.height - 48,
                          width: size.width + 28, height: size.height + 12)
-        (videoMode ? NSColor.systemRed.blended(withFraction: 0.35, of: .black)! : NSColor.black).withAlphaComponent(0.7).setFill()
+        (records ? NSColor.systemRed.blended(withFraction: 0.35, of: .black)! : NSColor.black).withAlphaComponent(0.7).setFill()
         NSBezierPath(roundedRect: box, xRadius: box.height / 2, yRadius: box.height / 2).fill()
         (text as NSString).draw(at: NSPoint(x: box.minX + 14, y: box.minY + 6), withAttributes: attrs)
     }
@@ -492,7 +510,8 @@ final class SelectionView: NSView {
         switch event.keyCode {
         case 53: finish(nil)                                   // Esc
         case 49 where start == nil: onToggleWindowMode?()      // Space (not while dragging)
-        case 9 where start == nil: onToggleVideoMode?()        // V
+        case 9 where start == nil: onToggleMode?(.video)       // V
+        case 1 where start == nil: onToggleMode?(.steps)       // S
         default: super.keyDown(with: event)
         }
     }

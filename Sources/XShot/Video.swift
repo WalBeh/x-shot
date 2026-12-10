@@ -1,7 +1,8 @@
 import AppKit
 import AVKit
 
-/// Red frame around the area being recorded, with a small badge (running time, "⌃6 to stop", click stops).
+/// Red frame around the area being recorded, with a small badge (running time or number of steps, "⌃6 to stop",
+/// click stops).
 /// The badge matters: on a full menu bar (notch) the menu-bar icon is often hidden. Neither is in the video
 /// (the recorder excludes x-shot's own windows); the frame is click-through.
 final class RecordingFrame: NSWindow {
@@ -26,7 +27,8 @@ final class RecordingFrame: NSWindow {
         badge.orderFrontRegardless()
     }
 
-    func update(seconds s: Int) { badge.update(seconds: s) }
+    func update(seconds s: Int) { badge.update(String(format: "● %d:%02d", s / 60, s % 60)) }
+    func update(steps n: Int) { badge.update("● " + (n == 1 ? L("1 step", "1 Schritt") : L("\(n) steps", "\(n) Schritte"))) }
 
     override func orderOut(_ sender: Any?) {
         badge.orderOut(sender)
@@ -76,7 +78,7 @@ private final class RecordingBadge: NSPanel {
             label.centerYAnchor.constraint(equalTo: pill.centerYAnchor),
         ])
         contentView = pill
-        update(seconds: 0)
+        update("● 0:00")
 
         // Below the area's bottom-right corner; pulled onto the screen (inside the area) when there is no room.
         let size = frame.size
@@ -87,9 +89,12 @@ private final class RecordingBadge: NSPanel {
         setFrameOrigin(origin)
     }
 
-    func update(seconds s: Int) {
-        label.stringValue = String(format: "● %d:%02d  ·  ", s / 60, s % 60) + L("⌃6 to stop", "⌃6 stoppt")
+    /// `status` is "● 0:12" or "● 3 steps"; the badge adds how to stop.
+    func update(_ status: String) {
+        label.stringValue = status + "  ·  " + L("⌃6 to stop", "⌃6 stoppt")
+        let right = frame.maxX // grows to the left: it sits at the area's right edge ("9 steps" -> "10 steps")
         setContentSize(NSSize(width: ceil(label.intrinsicContentSize.width) + 20, height: 22))
+        setFrameOrigin(NSPoint(x: right - frame.width, y: frame.minY))
     }
 
     override var canBecomeKey: Bool { false }
