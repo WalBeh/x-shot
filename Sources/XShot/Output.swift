@@ -1,5 +1,8 @@
 import AppKit
 
+/// Clipboard and file output. The file is written right after the capture and then only overwritten
+/// (editor Done) or renamed (once the context is known) — never left half-done.
+@MainActor
 enum Output {
     /// Copy to the clipboard and save to disk.
     static func deliver(_ doc: ShotDocument) {
@@ -8,32 +11,27 @@ enum Output {
         write(png, doc)
     }
 
-    /// Clipboard only — instant, used right after the capture.
+    /// Clipboard only.
     static func copy(_ doc: ShotDocument) {
         guard let png = render(doc) else { return }
         copy(png)
     }
 
-    /// Disk only. Repeated calls overwrite the same file.
-    static func save(_ doc: ShotDocument) {
-        guard Settings.saveToDisk, let png = render(doc) else { return }
-        write(png, doc)
-    }
-
-    /// Moves an already saved file so it matches `doc.baseName`.
+    /// Moves an already saved file so it matches `doc.baseName`, and refreshes its Spotlight metadata.
     static func rename(_ doc: ShotDocument) {
-        guard let old = doc.fileURL, old.deletingPathExtension().lastPathComponent != doc.baseName else {
-            if let url = doc.fileURL, let c = doc.context { FileMetadata.apply(c, to: url) }
-            return
+        guard let old = doc.fileURL else { return }
+        var url = old
+        if !isNamed(old, doc.baseName) {
+            do {
+                url = try uniqueURL(for: doc.baseName)
+                try FileManager.default.moveItem(at: old, to: url)
+                doc.fileURL = url
+            } catch {
+                report(error)
+                url = old
+            }
         }
-        do {
-            let new = try uniqueURL(for: doc.baseName)
-            try FileManager.default.moveItem(at: old, to: new)
-            doc.fileURL = new
-            if let c = doc.context { FileMetadata.apply(c, to: new) }
-        } catch {
-            NSLog("x-shot: rename failed: \(error)")
-        }
+        FileMetadata.apply(doc, to: url)
     }
 
     // MARK: Internals
@@ -46,7 +44,8 @@ enum Output {
     private static func render(_ doc: ShotDocument) -> PNG? {
         guard let image = Renderer.export(doc) else { NSSound.beep(); return nil }
         let rep = NSBitmapImageRep(cgImage: image)
-        rep.size = doc.pointSize // keeps Retina images at their on-screen size (144 dpi)
+        // Point size from the exported image itself (it may include the backdrop): Retina stays at 144 dpi.
+        rep.size = CGSize(width: CGFloat(image.width) / doc.scale, height: CGFloat(image.height) / doc.scale)
         guard let data = rep.representation(using: .png, properties: [:]) else { NSSound.beep(); return nil }
         return PNG(data: data, tiff: rep.tiffRepresentation)
     }
@@ -64,12 +63,20 @@ enum Output {
         guard Settings.saveToDisk else { return }
         do {
             let url = try doc.fileURL ?? uniqueURL(for: doc.baseName)
-            try png.data.write(to: url, options: .atomic) // atomic write drops xattrs -> re-apply below
+            try png.data.write(to: url, options: .atomic) // atomic write drops xattrs -> re-applied by rename
             doc.fileURL = url
-            if let c = doc.context { FileMetadata.apply(c, to: url) }
+            rename(doc)
         } catch {
-            NSLog("x-shot: save failed: \(error)")
+            report(error)
         }
+    }
+
+    /// `name.png` or a collision variant `name-2.png` counts as already named.
+    private static func isNamed(_ url: URL, _ base: String) -> Bool {
+        let name = url.deletingPathExtension().lastPathComponent
+        guard name.hasPrefix(base) else { return false }
+        let rest = name.dropFirst(base.count)
+        return rest.isEmpty || (rest.first == "-" && rest.dropFirst().allSatisfy(\.isNumber) && rest.count > 1)
     }
 
     private static func uniqueURL(for base: String) throws -> URL {
@@ -82,5 +89,18 @@ enum Output {
             n += 1
         }
         return url
+    }
+
+    /// Saving must not fail silently: beep always, explain once per launch.
+    private static var reported = false
+
+    private static func report(_ error: Error) {
+        NSLog("x-shot: save failed: \(error)")
+        NSSound.beep()
+        guard !reported else { return }
+        reported = true
+        Alerts.show(L("Screenshot could not be saved", "Screenshot konnte nicht gespeichert werden"),
+                    L("It is on the clipboard. Check the save folder in Settings.\n\n", "Er ist in der Zwischenablage. Prüfe den Speicherordner in den Einstellungen.\n\n")
+                        + error.localizedDescription)
     }
 }

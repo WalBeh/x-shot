@@ -22,6 +22,9 @@ for a in "$@"; do
 done
 MODE="${ARGS[0]:-build}"
 VERSION="${ARGS[1]:-}"
+if [[ "$MODE" != "release" && -n "$VERSION" ]]; then
+    echo "unexpected argument: $VERSION (only 'release' takes a version)"; exit 1
+fi
 
 confirm() { # $1 = question
     [[ $YES == 1 ]] && return 0
@@ -34,14 +37,8 @@ build() { # $1 = "native" | "universal"
     mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
     local flags=(-O -swift-version 5 -module-name XShot)
-
-    # Some Command Line Tools installs ship a stale duplicate of the SwiftBridging
-    # modulemap ("redefinition of module 'SwiftBridging'"). Mask it via a VFS overlay.
-    local stale=/Library/Developer/CommandLineTools/usr/include/swift/module.modulemap
-    if [[ -f "$stale" && -f "${stale%/*}/bridging.modulemap" ]]; then
-        sed "s|@EMPTY@|$PWD/tools/empty.modulemap|" tools/clt-fix.yaml.in > build/clt-fix.yaml
-        flags+=(-vfsoverlay "$PWD/build/clt-fix.yaml")
-    fi
+    source tools/clt-fix.sh
+    flags+=(${CLT_FLAGS[@]+"${CLT_FLAGS[@]}"})
 
     # Apple's on-device model (macOS 26+): weak-linked so the app still launches on older macOS.
     local sdk
@@ -79,6 +76,10 @@ build() { # $1 = "native" | "universal"
     local sign_id="${SIGN_ID:-}"
     if [[ -z "$sign_id" ]] && security find-identity -p codesigning | grep -q '"x-shot Local Signing"'; then
         sign_id="x-shot Local Signing"
+    fi
+    # A release must keep the same certificate, or every user loses the screen-recording permission.
+    if [[ "$MODE" == "release" && -z "$sign_id" ]]; then
+        echo "release needs a stable signing identity (SIGN_ID or 'x-shot Local Signing'; keychain locked?)"; exit 1
     fi
     codesign --force --options runtime --entitlements Resources/x-shot.entitlements \
         --sign "${sign_id:--}" --identifier dev.xshot.app "$APP"
@@ -131,6 +132,8 @@ release)
     [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "usage: ./build.sh release v1.2.3"; exit 1; }
     [[ -z "$(git status --porcelain)" ]] || { echo "working tree not clean - commit first"; exit 1; }
     git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null && { echo "tag $VERSION exists"; exit 1; }
+    git fetch -q origin
+    git merge-base --is-ancestor HEAD origin/main || { echo "HEAD is not on origin/main - push it first"; exit 1; }
     build universal
     ZIP="build/x-shot-$VERSION-macos-universal.zip"
     zip_app "$ZIP"

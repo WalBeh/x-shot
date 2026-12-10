@@ -2,6 +2,27 @@
 
 All notable changes to x-shot. Versions follow [semantic versioning](https://semver.org).
 
+## [0.2.2] - 2026-12-10
+
+### Fixed
+- Crash when a text annotation was emptied and the colour or size was changed afterwards.
+- Window captures with background had a wrong DPI, so they looked too small and slightly distorted in Preview, Mail
+  or Pages.
+- The file is now saved right after the capture, as documented. Before, it was saved only after context detection,
+  so it could contain half-finished annotations, or be missing if x-shot was quit right away.
+- ⌘C in the editor copies only; it no longer saves the file as well.
+- Save errors (e.g. an unavailable save folder) now beep and explain once, instead of failing silently.
+- Changing the stroke width while typing text now applies to that text.
+
+### Privacy
+- Once something is pixelated, recognized text is no longer written to the file's Spotlight metadata and no longer
+  used for the file name, so a redacted secret can't survive there.
+- With "Detect context" off, no metadata at all is written to the file (the window title used to be).
+
+### Build
+- `release` refuses to sign ad-hoc (that would reset every user's screen-recording permission) and checks that
+  the commit is on `origin/main`.
+
 ## [0.2.1] - 2026-12-10
 
 ### Added
@@ -39,6 +60,7 @@ First release.
   macOS 26.
 - Universal build (Apple silicon + Intel), macOS 14 or newer.
 
+[0.2.2]: https://github.com/WalBeh/x-shot/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/WalBeh/x-shot/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/WalBeh/x-shot/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/WalBeh/x-shot/releases/tag/v0.1.0

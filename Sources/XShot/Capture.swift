@@ -219,14 +219,16 @@ final class SelectionView: NSView {
     /// CG global space has its origin at the primary screen's top-left; this view is flipped within its screen.
     private var screenTop: CGFloat { (NSScreen.screens.first?.frame.height ?? screenFrame.height) - screenFrame.maxY }
 
-    private func viewRect(_ global: CGRect) -> NSRect {
-        NSRect(x: global.minX - screenFrame.minX, y: global.minY - screenTop, width: global.width, height: global.height)
-    }
+    /// This screen's origin in CG global space; view and global coordinates differ only by this offset.
+    private var globalOrigin: CGPoint { CGPoint(x: screenFrame.minX, y: screenTop) }
+
+    private func viewRect(_ global: CGRect) -> NSRect { global.offsetBy(dx: -globalOrigin.x, dy: -globalOrigin.y) }
+    private func globalRect(_ view: NSRect) -> CGRect { view.offsetBy(dx: globalOrigin.x, dy: globalOrigin.y) }
 
     /// The window under the mouse in window mode (tiny windows such as status widgets are skipped).
     private var hoveredWindow: WindowInfo? {
         guard windowMode, let m = mouse else { return nil }
-        let g = CGPoint(x: screenFrame.minX + m.x, y: screenTop + m.y)
+        let g = CGPoint(x: m.x + globalOrigin.x, y: m.y + globalOrigin.y)
         return windows.first { $0.bounds.contains(g) && $0.bounds.width > 40 && $0.bounds.height > 40 }
     }
 
@@ -428,7 +430,7 @@ final class SelectionView: NSView {
         let s = pixelScale
         let px = CGRect(x: rect.minX * s, y: rect.minY * s, width: rect.width * s, height: rect.height * s).integral
         guard let cropped = image.cropping(to: px) else { return nil }
-        let global = CGRect(x: screenFrame.minX + rect.minX, y: screenTop + rect.minY, width: rect.width, height: rect.height)
+        let global = globalRect(rect)
         return CapturedShot(image: cropped, scale: s, globalRect: global)
     }
 }

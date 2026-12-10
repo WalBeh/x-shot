@@ -139,11 +139,6 @@ enum BrowserURL {
             let out = Pipe()
             process.standardOutput = out
             process.standardError = FileHandle.nullDevice
-            process.terminationHandler = { p in
-                let data = out.fileHandleForReading.readDataToEndOfFile()
-                let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
-                continuation.resume(returning: p.terminationStatus == 0 ? text : nil)
-            }
             do {
                 try process.run()
             } catch {
@@ -152,6 +147,13 @@ enum BrowserURL {
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
                 if process.isRunning { process.terminate() }
+            }
+            // Read while it runs: a full pipe (huge output) would otherwise block osascript until the timeout.
+            DispatchQueue.global(qos: .userInitiated).async {
+                let data = out.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                continuation.resume(returning: process.terminationStatus == 0 ? text : nil)
             }
         }
     }
@@ -299,7 +301,10 @@ enum Naming {
 
 enum FileMetadata {
     /// Stores URL, window title and recognized text as Spotlight-indexed extended attributes.
-    static func apply(_ c: ShotContext, to url: URL) {
+    /// Nothing when context detection is off; no recognized text once something is pixelated.
+    @MainActor
+    static func apply(_ doc: ShotDocument, to url: URL) {
+        guard Settings.detectContext, let c = doc.effectiveContext else { return }
         var comment: [String] = []
         if let u = c.url { comment.append(u.absoluteString) }
         if let t = c.windowTitle, !t.isEmpty { comment.append(t) }

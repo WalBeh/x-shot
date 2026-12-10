@@ -73,8 +73,8 @@ extension NSColor {
 }
 
 /// One annotation. Coordinates are image pixels, origin top-left.
-struct Annotation {
-    enum Shape {
+struct Annotation: Equatable {
+    enum Shape: Equatable {
         /// Start, tip and an optional point the arrow curves through (nil = straight).
         case arrow(CGPoint, CGPoint, bend: CGPoint?)
         case rect(CGRect)
@@ -185,6 +185,27 @@ final class ShotDocument {
         self.watermark = Settings.watermarkEnabled && !Settings.watermarkText.isEmpty
         self.isWindow = isWindow
         self.background = isWindow && Settings.windowBackground
+    }
+
+    /// When it was captured (the file name starts with it).
+    let date = Date()
+
+    /// The context as it may be used for file name and metadata: once anything is pixelated, recognized text
+    /// and everything derived from it is dropped, so a redacted secret can't survive in the name or the xattrs.
+    var effectiveContext: ShotContext? {
+        guard var c = context else { return nil }
+        if annotations.contains(where: { if case .pixelate = $0.shape { true } else { false } }) {
+            c.ocrLines = []
+            c.headline = nil
+            c.aiTopic = nil
+        }
+        return c
+    }
+
+    /// Name from the context; documents opened from a file (no context) keep their name.
+    func refreshName() {
+        guard context != nil else { return }
+        baseName = Naming.baseName(date: date, context: effectiveContext)
     }
 
     var pixelSize: CGSize { CGSize(width: image.width, height: image.height) }

@@ -91,25 +91,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         capture.start { [weak self] shot in
             guard let self else { return }
             guard let shot else { self.restoreFocusIfIdle(); return }
-            let date = Date()
             let context = ContextDetector.initial(window: shot.window, frontApp: front)
-            let doc = ShotDocument(image: shot.image, scale: shot.scale,
-                                   baseName: Naming.baseName(date: date, context: context), isWindow: shot.isWindow)
+            let doc = ShotDocument(image: shot.image, scale: shot.scale, baseName: "", isWindow: shot.isWindow)
             doc.context = context
-            // Clipboard first, instantly: the capture is never lost, even if the editor is dismissed.
-            Output.copy(doc)
+            doc.refreshName()
+            // Clipboard and file first, instantly: the capture is never lost, even if the editor is dismissed.
+            Output.deliver(doc)
             if edit {
                 self.openEditor(doc)
             } else {
                 Feedback.shutter()
                 self.restoreFocusIfIdle()
             }
-            // Then name it from its context (browser URL, recognized text) and save.
+            // Then name it from its context (browser URL, recognized text).
             Task {
-                let enriched = await ContextDetector.enrich(context, image: shot.image)
-                doc.context = enriched
-                doc.baseName = Naming.baseName(date: date, context: enriched)
-                if doc.fileURL != nil { Output.rename(doc) } else { Output.save(doc) }
+                doc.context = await ContextDetector.enrich(context, image: shot.image)
+                doc.refreshName()
+                Output.rename(doc)
                 self.editors.first { $0.doc === doc }?.window?.title = doc.baseName
             }
         }

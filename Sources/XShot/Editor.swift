@@ -151,13 +151,14 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     func done() {
         canvas.commitText()
+        doc.refreshName() // pixelating drops text-derived name parts
         Output.deliver(doc)
         close()
     }
 
     func copyOnly() {
         canvas.commitText()
-        Output.deliver(doc)
+        Output.copy(doc) // clipboard only, as the tooltip says; ⏎ / Done saves
         Feedback.shutter()
     }
 
@@ -383,7 +384,7 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     func setColor(_ c: NSColor) {
         color = c
         Settings.strokeColor = c
-        if let s = selected {
+        if let s = selected, s < doc.annotations.count {
             pushUndo()
             doc.annotations[s].color = c
         }
@@ -396,9 +397,15 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     func setSize(_ s: CGFloat) {
         size = s
         Settings.strokeSize = s
-        if let i = selected {
+        if let i = selected, i < doc.annotations.count {
             pushUndo()
             doc.annotations[i].size = s
+        }
+        // Also applies to text being typed, like the colour does.
+        textStyle.size = s
+        if let field = textField {
+            field.font = NSFont.systemFont(ofSize: Renderer.fontSize(for: s) * doc.scale * zoom, weight: .bold)
+            layoutTextField()
         }
         needsDisplay = true
         onStateChange?()
@@ -437,6 +444,7 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     }
 
     @objc func redo(_ sender: Any?) {
+        commitText()
         guard let next = redoStack.popLast() else { NSSound.beep(); return }
         undoStack.append(doc.annotations)
         doc.annotations = next
@@ -704,12 +712,17 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         let index = textEditingIndex
         endTextEditing(field)
         if let i = index, i < doc.annotations.count {
-            pushUndo()
+            var edited = doc.annotations[i]
+            edited.shape = .text(s, textOrigin)
+            edited.color = textStyle.color
+            edited.size = textStyle.size
             if s.isEmpty {
+                pushUndo()
                 doc.annotations.remove(at: i)
-            } else {
-                doc.annotations[i].shape = .text(s, textOrigin)
-                doc.annotations[i].color = textStyle.color
+                selected = nil // the index would now point at another annotation, or past the end
+            } else if edited != doc.annotations[i] {
+                pushUndo()
+                doc.annotations[i] = edited
             }
         } else if !s.isEmpty {
             add(Annotation(shape: .text(s, textOrigin), color: textStyle.color, size: textStyle.size))
