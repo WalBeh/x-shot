@@ -27,6 +27,7 @@ What changed in each version: [CHANGELOG](CHANGELOG.md).
 ## Privacy: nothing leaves your Mac
 
 - **No network connections.** x-shot contains no networking code: no uploads, no update checks, no cloud services.
+  *Check for updates…* in the menu only opens the latest release in your browser.
   You can verify this yourself with a firewall such as Little Snitch, with `nettop`, or by searching the source.
 - **No telemetry, no analytics, no crash reporting, no account.**
 - **Recognition runs on the Mac.** Text recognition uses Apple's Vision framework. AI naming uses Apple's on-device
@@ -68,6 +69,9 @@ files. Screen Recording still lets it see what is on the screen.
 
 Download `x-shot-…-macos-universal.zip` from [Releases](https://github.com/WalBeh/x-shot/releases), unzip it and move
 `x-shot.app` to `/Applications`.
+
+To update, choose **Check for updates…** in the menu (it shows your version). It opens the latest release in your
+browser; if it is newer, quit x-shot and replace the app the same way. Permissions stay granted.
 
 The app is not notarized. On first launch, right-click it and choose **Open**, or use System Settings → Privacy &
 Security → *Open Anyway*. You can also remove the quarantine flag:

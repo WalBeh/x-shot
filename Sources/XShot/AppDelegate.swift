@@ -63,6 +63,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: L("Open folder", "Ordner öffnen"), action: #selector(openFolder), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: L("Settings…", "Einstellungen…"), action: #selector(openSettings), keyEquivalent: ","))
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        menu.addItem(NSMenuItem(title: L("Check for updates… (\(version))", "Nach Updates suchen… (\(version))"),
+                                action: #selector(checkForUpdates), keyEquivalent: ""))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: L("Quit x-shot", "x-shot beenden"), action: #selector(quit), keyEquivalent: "q"))
         for item in menu.items { item.target = self }
@@ -311,6 +314,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.center()
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /// No update check in the app (it has no network code): the browser shows the latest release instead.
+    @objc private func checkForUpdates() {
+        NSWorkspace.shared.open(URL(string: "https://github.com/WalBeh/x-shot/releases/latest")!)
     }
 
     @objc private func quit() { NSApp.terminate(nil) }

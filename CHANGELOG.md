@@ -2,6 +2,12 @@
 
 All notable changes to x-shot. Versions follow [semantic versioning](https://semver.org).
 
+## [0.3.4] - 2026-12-10
+
+### Added
+- **Check for updates…** in the menu shows the installed version and opens the latest release in the browser.
+  x-shot itself still makes no network connections.
+
 ## [0.3.3] - 2026-12-10
 
 ### Fixed
@@ -96,6 +102,7 @@ First release.
   macOS 26.
 - Universal build (Apple silicon + Intel), macOS 14 or newer.
 
+[0.3.4]: https://github.com/WalBeh/x-shot/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/WalBeh/x-shot/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/WalBeh/x-shot/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/WalBeh/x-shot/compare/v0.3.0...v0.3.1
