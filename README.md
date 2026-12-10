@@ -54,10 +54,15 @@ System Settings → Privacy & Security:
   file name. To turn it off, use Settings → File name.
 
 x-shot is signed with the hardened runtime. Its only entitlement is `com.apple.security.automation.apple-events`, which
-it uses for the browser address. It does not use the App Sandbox, for two reasons. Reading the browser address would
-then need temporary-exception entitlements. A save folder of your choice would need security-scoped bookmarks. That is
-a lot of machinery for an app that isn't distributed through the App Store. Every release is signed with the same
-certificate, so permissions stay granted across updates.
+it uses for the browser address. Every release is signed with the same certificate, so permissions stay granted across
+updates.
+
+x-shot does not use the App Sandbox yet. Sandboxing looks feasible and is planned
+([#1](https://github.com/WalBeh/x-shot/issues/1)). The browser address needs a temporary-exception entitlement, because
+Safari and Chrome don't expose the tab address to sandboxed apps otherwise. A save folder of your choice needs a
+security-scoped bookmark. Both are small changes. What still needs testing is pasting a video from the temporary
+folder into other apps. The benefit: macOS itself would block network access and keep x-shot out of your other
+files. Screen Recording still lets it see what is on the screen.
 
 ## Install
 
