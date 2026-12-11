@@ -6,9 +6,9 @@ All notable changes to x-shot. Versions follow [semantic versioning](https://sem
 
 ### Added
 - **Steps** (S in the capture overlay): every click inside the frame saves a picture of the area as it looked just
-  before the click, with a ring and a number where you clicked, into one folder. After stopping, the pictures are
-  on the clipboard as files and (⌃6) shown in Finder. No new permission: macOS lets apps notice mouse clicks without
-  Accessibility or Input Monitoring.
+  before the click, with a dashed ring where you clicked and the step number beside it, into one folder. After
+  stopping, the pictures are on the clipboard as files and (⌃6) shown in Finder. No new permission: macOS lets apps
+  notice mouse clicks without Accessibility or Input Monitoring.
 
 ## [0.3.4] - 2026-12-10
 

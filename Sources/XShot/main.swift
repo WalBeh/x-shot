@@ -9,6 +9,22 @@ if let i = args.firstIndex(of: "--render-test"), i + 1 < args.count {
     exit(RenderTest.run(output: args[i + 1]) ? 0 : 1)
 }
 
+if let i = args.firstIndex(of: "--steps-test"), i + 2 < args.count {
+    // Dev check: stamps step markers onto an image (centre, then near the lower right corner).
+    let exitCode: Int32 = MainActor.assumeIsolated {
+        guard let doc = ShotDocument.load(url: URL(fileURLWithPath: args[i + 1])) else { return 1 }
+        let w = CGFloat(doc.image.width), h = CGFloat(doc.image.height)
+        var image: CGImage? = doc.image
+        for (n, p) in [(1, CGPoint(x: w / 2, y: h / 2)), (12, CGPoint(x: w - 20, y: h - 20))] {
+            image = image.flatMap { StepsSession.stamp(n, on: $0, at: p, scale: doc.scale) }
+        }
+        guard let out = image else { return 1 }
+        return Output.save(ShotDocument(image: out, scale: doc.scale, baseName: "steps-test"),
+                           to: URL(fileURLWithPath: args[i + 2])) ? 0 : 1
+    }
+    exit(exitCode)
+}
+
 if let i = args.firstIndex(of: "--name-test"), i + 1 < args.count {
     // Dev check: runs text recognition + naming on image files (no window/URL context).
     let sema = DispatchSemaphore(value: 0)

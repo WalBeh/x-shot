@@ -11,8 +11,8 @@ A small menu-bar app in Swift/AppKit. It has no dependencies, needs no account, 
 - **Short videos**: press V in the capture overlay to record a region, window or screen as a silent MP4 instead.
   Clicks are shown on macOS 15+. Trim it afterwards; the file lands on the clipboard, ready to paste into a chat.
 - **Steps**: press S in the capture overlay, then work as usual. Every click inside the frame saves a picture of the
-  area as it looked just before the click, with a ring and a number where you clicked. The pictures go into one
-  folder, ready to drag into a ticket, a wiki or a chat.
+  area as it looked just before the click, with a dashed ring where you clicked and the step number. The pictures go
+  into one folder, ready to drag into a ticket, a wiki or a chat.
 - **Annotate**: arrow (straight or curved), rectangle, oval, pen, text, highlighter, pixelate, numbered markers,
   undo/redo. Your last colour and stroke width are remembered.
 - **Clean window shots**: a window is captured on its own, without anything overlapping it and with transparent
@@ -111,7 +111,8 @@ full-screen work is typically 1–3 MB, well under GitHub's 10 MB limit for vide
 can paste it straight into Slack or WhatsApp.
 
 Steps work the same way, with the number of steps in the badge. Each click inside the red frame saves the area as it
-was just before the click (so a menu the click opens is not yet in it), with a ring and a number in your last colour.
+was just before the click (so a menu the click opens is not yet in it): a dashed ring in your last colour marks the
+click, a black disc beside it the step number.
 Clicks outside the frame and the second click of a double-click don't count. When you stop, the folder gets its name
 (`01.png`, `02.png`, … inside), the pictures are on the clipboard as files, and after ⌃6 Finder shows them. Delete a
 wrong step there, or annotate one with *Annotate image…* in the menu.

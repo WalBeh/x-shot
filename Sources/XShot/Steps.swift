@@ -139,8 +139,8 @@ final class StepRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
     }
 }
 
-/// The pictures of one steps run: `01.png`, `02.png`, … in one folder, each with a ring around the click and its
-/// number, in the last used colour and stroke width. Watermark and HEIC follow the settings, as for screenshots.
+/// The pictures of one steps run: `01.png`, `02.png`, … in one folder, each with a dashed ring around the click in
+/// the last used colour and stroke width, and its number. Watermark and HEIC follow the settings, as for screenshots.
 @MainActor
 final class StepsSession {
     private(set) var folder: URL
@@ -154,9 +154,8 @@ final class StepsSession {
     func add(_ step: StepRecorder.Step) {
         let n = files.count + 1
         let name = String(format: "%02d", n)
-        let doc = ShotDocument(image: step.image, scale: step.scale, baseName: name)
-        doc.annotations = Self.marker(n, at: step.point, imageSize: CGSize(width: step.image.width, height: step.image.height),
-                                      scale: step.scale)
+        let doc = ShotDocument(image: Self.stamp(n, on: step.image, at: step.point, scale: step.scale) ?? step.image,
+                               scale: step.scale, baseName: name)
         let url = folder.appendingPathComponent(name).appendingPathExtension(Settings.saveHEIC ? "heic" : "png")
         guard Output.save(doc, to: url) else { return }
         files.append(url)
@@ -182,20 +181,62 @@ final class StepsSession {
         folder = moved
     }
 
-    /// A ring around the click, so it can't be mistaken for an app's badge, and the number at its lower right,
-    /// where the pointer would be (it's not in the picture). Near the right or bottom edge the number moves inside.
-    static func marker(_ n: Int, at p: CGPoint, imageSize: CGSize, scale: CGFloat) -> [Annotation] {
+    /// The click as a dashed ring in the user's colour, and the step number as a black disc with a white edge at
+    /// its lower right, where the pointer would be (it's not in the picture). Two shapes and two colours, so the
+    /// click and the step don't read as one thing or as an app's badge, and both hold on light and dark screens.
+    /// Near the right or bottom edge the number moves inside. Drawn into the picture: steps are never edited.
+    static func stamp(_ n: Int, on image: CGImage, at p: CGPoint, scale: CGFloat) -> CGImage? {
+        let w = image.width, h = image.height
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.translateBy(x: 0, y: CGFloat(h))
+        ctx.scaleBy(x: 1, y: -1)
+        let previous = NSGraphicsContext.current
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+        defer { NSGraphicsContext.current = previous }
+
         let color = Settings.strokeColor, size = Settings.strokeSize
-        let ring = 18 * scale
+        let line = size * scale
+        let ring = 26 * scale
         let r = Renderer.counterRadius(size: size, scale: scale)
         let d = (ring + r * 0.8) * 0.7071
         var c = CGPoint(x: p.x + d, y: p.y + d)
-        if c.x + r > imageSize.width { c.x = p.x - d }
-        if c.y + r > imageSize.height { c.y = p.y - d }
-        return [
-            Annotation(shape: .ellipse(CGRect(x: p.x - ring, y: p.y - ring, width: 2 * ring, height: 2 * ring)),
-                       color: color, size: size),
-            Annotation(shape: .counter(n, c), color: color, size: size),
-        ]
+        if c.x + r > CGFloat(w) { c.x = p.x - d }
+        if c.y + r > CGFloat(h) { c.y = p.y - d }
+
+        func withShadow(_ body: () -> Void) {
+            ctx.saveGState()
+            ctx.setShadow(offset: CGSize(width: 0, height: -1.5 * scale), blur: 4 * scale,
+                          color: NSColor.black.withAlphaComponent(0.35).cgColor)
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+            body()
+            ctx.endTransparencyLayer()
+            ctx.restoreGState()
+        }
+        withShadow {
+            let path = NSBezierPath(ovalIn: CGRect(x: p.x - ring, y: p.y - ring, width: 2 * ring, height: 2 * ring))
+            path.lineWidth = line
+            path.lineCapStyle = .round
+            path.setLineDash([line * 1.6, line * 1.3], count: 2, phase: 0)
+            color.setStroke()
+            path.stroke()
+        }
+        withShadow {
+            let disc = NSBezierPath(ovalIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+            NSColor(white: 0.08, alpha: 1).setFill()
+            disc.fill()
+            disc.lineWidth = 1.5 * scale
+            NSColor.white.setStroke()
+            disc.stroke()
+        }
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: r * 1.15, weight: .bold),
+                                                    .foregroundColor: NSColor.white]
+        let label = "\(n)" as NSString
+        let labelSize = label.size(withAttributes: attrs)
+        label.draw(at: CGPoint(x: c.x - labelSize.width / 2, y: c.y - labelSize.height / 2), withAttributes: attrs)
+        return ctx.makeImage()
     }
 }
