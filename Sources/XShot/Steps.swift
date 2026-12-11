@@ -139,8 +139,8 @@ final class StepRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
     }
 }
 
-/// The pictures of one steps run: `01.png`, `02.png`, … in one folder, each with a dashed ring around the click in
-/// the last used colour and stroke width, and its number. Watermark and HEIC follow the settings, as for screenshots.
+/// The pictures of one steps run: `01.png`, `02.png`, … in one folder, each with a thin dashed ring around the
+/// click in the last used colour, and its number. Watermark and HEIC follow the settings, as for screenshots.
 @MainActor
 final class StepsSession {
     private(set) var folder: URL
@@ -190,34 +190,33 @@ final class StepsSession {
         folder = moved
     }
 
-    /// The click as a dashed ring in the user's colour, and the step number as a black disc with a white edge at
-    /// its lower right, where the pointer would be (it's not in the picture). Two shapes and two colours, so the
-    /// click and the step don't read as one thing or as an app's badge, and both hold on light and dark screens.
-    /// Near the right or bottom edge the number moves inside. Drawn into the picture: steps are never edited.
+    /// The click as a thin dashed ring in the user's colour, and the step number as a small black disc with a white
+    /// edge at its lower right, where the pointer would be (it's not in the picture). Thin, so the text under the
+    /// click stays readable; a dark seam keeps the dashes visible on light screens. Two shapes and two colours, so
+    /// click and step don't read as one thing. Near the right or bottom edge the number moves inside. Drawn into
+    /// the picture: steps are never edited.
     /// The settings a picture is drawn with, read on the main thread when the click comes in.
     struct Look: @unchecked Sendable {
         let color: NSColor
-        let size: CGFloat
         let watermark: String?
         let heic: Bool
 
         @MainActor static var current: Look {
             let mark = Settings.watermarkEnabled ? Settings.watermarkText : ""
-            return Look(color: Settings.strokeColor, size: Settings.strokeSize,
-                        watermark: mark.isEmpty ? nil : mark, heic: Settings.saveHEIC)
+            return Look(color: Settings.strokeColor, watermark: mark.isEmpty ? nil : mark, heic: Settings.saveHEIC)
         }
     }
 
     /// The file data of one step: marker, watermark, PNG or HEIC.
     nonisolated static func picture(_ n: Int, step: StepRecorder.Step, look: Look) -> Data? {
-        let stamped = stamp(n, on: step.image, at: step.point, scale: step.scale, color: look.color, size: look.size)
+        let stamped = stamp(n, on: step.image, at: step.point, scale: step.scale, color: look.color)
         guard let out = Renderer.export(image: stamped ?? step.image, scale: step.scale, annotations: [],
                                         watermark: look.watermark) else { return nil }
         return Output.encode(out, scale: step.scale, heic: look.heic)
     }
 
     nonisolated static func stamp(_ n: Int, on image: CGImage, at p: CGPoint, scale: CGFloat,
-                                  color: NSColor, size: CGFloat) -> CGImage? {
+                                  color: NSColor) -> CGImage? {
         let w = image.width, h = image.height
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -230,10 +229,10 @@ final class StepsSession {
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
         defer { NSGraphicsContext.current = previous }
 
-        let line = size * scale
-        let ring = 26 * scale
-        let r = Renderer.counterRadius(size: size, scale: scale)
-        let d = (ring + r * 0.8) * 0.7071
+        let line = 2 * scale
+        let ring = 24 * scale
+        let r = 10 * scale
+        let d = (ring + r * 1.1) * 0.7071
         var c = CGPoint(x: p.x + d, y: p.y + d)
         if c.x + r > CGFloat(w) { c.x = p.x - d }
         if c.y + r > CGFloat(h) { c.y = p.y - d }
@@ -247,23 +246,24 @@ final class StepsSession {
             ctx.endTransparencyLayer()
             ctx.restoreGState()
         }
-        withShadow {
-            let path = NSBezierPath(ovalIn: CGRect(x: p.x - ring, y: p.y - ring, width: 2 * ring, height: 2 * ring))
-            path.lineWidth = line
-            path.lineCapStyle = .round
-            path.setLineDash([line * 1.6, line * 1.3], count: 2, phase: 0)
-            color.setStroke()
-            path.stroke()
-        }
+        let path = NSBezierPath(ovalIn: CGRect(x: p.x - ring, y: p.y - ring, width: 2 * ring, height: 2 * ring))
+        path.lineCapStyle = .round
+        path.setLineDash([line * 4.5, line * 2.5], count: 2, phase: 0)
+        path.lineWidth = line + 2 * scale // the seam: 1 pt on each side
+        NSColor.black.withAlphaComponent(0.7).setStroke()
+        path.stroke()
+        path.lineWidth = line
+        color.setStroke()
+        path.stroke()
         withShadow {
             let disc = NSBezierPath(ovalIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
             NSColor(white: 0.08, alpha: 1).setFill()
             disc.fill()
-            disc.lineWidth = 1.5 * scale
+            disc.lineWidth = 1.2 * scale
             NSColor.white.setStroke()
             disc.stroke()
         }
-        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: r * 1.15, weight: .bold),
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: r * 1.2, weight: .bold),
                                                     .foregroundColor: NSColor.white]
         let label = "\(n)" as NSString
         let labelSize = label.size(withAttributes: attrs)

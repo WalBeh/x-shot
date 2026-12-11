@@ -111,7 +111,7 @@ full-screen work is typically 1–3 MB, well under GitHub's 10 MB limit for vide
 can paste it straight into Slack or WhatsApp.
 
 Steps work the same way, with the number of steps in the badge. Each click inside the red frame saves the area as it
-was just before the click (so a menu the click opens is not yet in it): a dashed ring in your last colour marks the
+was just before the click (so a menu the click opens is not yet in it): a thin dashed ring in your last colour marks the
 click, a black disc beside it the step number.
 Clicks outside the frame and the second click of a double-click don't count. When you stop, the folder gets its name
 (`01.png`, `02.png`, … inside), the pictures are on the clipboard as files, and after ⌃6 Finder shows them. Delete a

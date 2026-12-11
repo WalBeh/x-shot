@@ -16,7 +16,7 @@ if let i = args.firstIndex(of: "--steps-test"), i + 2 < args.count {
         let w = CGFloat(doc.image.width), h = CGFloat(doc.image.height)
         let look = StepsSession.Look.current
         guard let one = StepsSession.stamp(1, on: doc.image, at: CGPoint(x: w / 2, y: h / 2), scale: doc.scale,
-                                           color: look.color, size: look.size),
+                                           color: look.color),
               let data = StepsSession.picture(12, step: StepRecorder.Step(image: one, point: CGPoint(x: w - 20, y: h - 20),
                                                                           scale: doc.scale), look: look)
         else { return 1 }
