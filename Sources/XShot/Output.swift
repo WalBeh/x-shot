@@ -35,16 +35,13 @@ enum Output {
         FileMetadata.apply(doc, to: url)
     }
 
-    /// Writes `doc` to `url` (HEIC or PNG, by its extension) without touching the clipboard. For steps.
-    static func save(_ doc: ShotDocument, to url: URL) -> Bool {
-        guard let png = render(doc) else { return false }
-        do {
-            try (url.pathExtension == "heic" ? heic(png) : png.data).write(to: url, options: .atomic)
-            return true
-        } catch {
-            report(error)
-            return false
-        }
+    /// An exported picture as PNG or HEIC file data, without touching the clipboard. Safe off the main thread:
+    /// steps encode there, so the next click isn't handled late.
+    nonisolated static func encode(_ image: CGImage, scale: CGFloat, heic: Bool) -> Data? {
+        if heic { return try? heicData(image, scale: scale) }
+        let rep = NSBitmapImageRep(cgImage: image)
+        rep.size = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
+        return rep.representation(using: .png, properties: [:])
     }
 
     // MARK: Video and steps
@@ -57,9 +54,11 @@ enum Output {
 
     /// Renames a finished recording (a video, or the folder of steps) to `base`; returns where it ended up.
     static func move(_ url: URL, to base: String) -> URL {
-        guard !isNamed(url, base) else { return url }
+        // A folder has no extension, even if its name has a dot (`…_github.com_…`).
+        let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        guard !isNamed(url, base, folder: isFolder) else { return url }
         do {
-            let new = try uniqueURL(for: base, ext: url.pathExtension, in: url.deletingLastPathComponent())
+            let new = try uniqueURL(for: base, ext: isFolder ? "" : url.pathExtension, in: url.deletingLastPathComponent())
             try FileManager.default.moveItem(at: url, to: new)
             return new
         } catch {
@@ -120,13 +119,15 @@ enum Output {
 
     /// HEIC at quality 0.9: about 4–5× smaller than PNG for screenshots, text stays crisp. Keeps transparency
     /// (window corners) and the Retina resolution (144 dpi).
-    private static func heic(_ png: PNG) throws -> Data {
+    private static func heic(_ png: PNG) throws -> Data { try heicData(png.image, scale: png.scale) }
+
+    private nonisolated static func heicData(_ image: CGImage, scale: CGFloat) throws -> Data {
         let data = NSMutableData()
-        let dpi = 72 * png.scale
+        let dpi = 72 * scale
         guard let dest = CGImageDestinationCreateWithData(data, "public.heic" as CFString, 1, nil) else {
             throw CocoaError(.fileWriteUnknown)
         }
-        CGImageDestinationAddImage(dest, png.image, [
+        CGImageDestinationAddImage(dest, image, [
             kCGImageDestinationLossyCompressionQuality: 0.9,
             kCGImagePropertyDPIWidth: dpi,
             kCGImagePropertyDPIHeight: dpi,
@@ -136,8 +137,8 @@ enum Output {
     }
 
     /// `name.png` or a collision variant `name-2.png` counts as already named.
-    private static func isNamed(_ url: URL, _ base: String) -> Bool {
-        let name = url.deletingPathExtension().lastPathComponent
+    private static func isNamed(_ url: URL, _ base: String, folder: Bool = false) -> Bool {
+        let name = folder ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent
         guard name.hasPrefix(base) else { return false }
         let rest = name.dropFirst(base.count)
         return rest.isEmpty || (rest.first == "-" && rest.dropFirst().allSatisfy(\.isNumber) && rest.count > 1)

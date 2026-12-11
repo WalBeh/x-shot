@@ -202,10 +202,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task {
             defer { startingRecording = false }
             try? await Task.sleep(for: .milliseconds(50)) // let the frame reach the window server first
+            var created: URL?
             do {
                 let folder = try Output.uniqueURL(for: Naming.baseName(date: date, context: context), ext: "",
                                                   in: Output.videoFolder)
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                created = folder
                 let session = StepsSession(folder: folder)
                 let button = statusItem.button
                 session.onCount = { n in
@@ -223,6 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } catch {
                 frame.orderOut(nil)
                 naming.cancel()
+                if let created { try? FileManager.default.removeItem(at: created) }
                 Alerts.show(L("Recording failed", "Aufnahme fehlgeschlagen"), error.localizedDescription)
             }
         }
@@ -231,7 +234,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Steps done: name the folder, put the pictures on the clipboard (as files) and, with ⌃6, show them in Finder.
     private func finishSteps(_ rec: Recording, _ recorder: StepRecorder, _ session: StepsSession) async {
         await recorder.stop()
+        let texts = await session.finish()
         guard !session.files.isEmpty else {
+            rec.naming.cancel()
             try? FileManager.default.removeItem(at: session.folder)
             Alerts.show(L("No steps", "Keine Schritte"),
                         L("Steps are recorded by clicking inside the red frame.",
@@ -240,7 +245,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let context = await rec.naming.value
         session.moveFolder(to: Naming.baseName(date: rec.date, context: context))
-        let texts = await session.recognizedText()
         for (url, lines) in zip(session.files, texts) {
             var c = context
             c.ocrLines = lines

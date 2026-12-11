@@ -144,33 +144,42 @@ final class StepRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
 @MainActor
 final class StepsSession {
     private(set) var folder: URL
+    /// The saved pictures, in order. Complete once `finish()` has returned.
     private(set) var files: [URL] = []
-    /// Each picture's own text, for Spotlight: the run may wander far from the screen it started on.
-    private var texts: [Task<[String], Never>] = []
+    /// Per step: writing the picture, and its own text for Spotlight (the run may wander far from the screen it
+    /// started on). Both run off the main thread, so the next click isn't handled late and gets its own frame.
+    private var steps: [(save: Task<URL?, Never>, text: Task<[String], Never>)] = []
     var onCount: ((Int) -> Void)?
 
     init(folder: URL) { self.folder = folder }
 
     func add(_ step: StepRecorder.Step) {
-        let n = files.count + 1
-        let name = String(format: "%02d", n)
-        let doc = ShotDocument(image: Self.stamp(n, on: step.image, at: step.point, scale: step.scale) ?? step.image,
-                               scale: step.scale, baseName: name)
-        let url = folder.appendingPathComponent(name).appendingPathExtension(Settings.saveHEIC ? "heic" : "png")
-        guard Output.save(doc, to: url) else { return }
-        files.append(url)
-        let image = step.image, detect = Settings.detectContext
-        texts.append(Task.detached(priority: .utility) {
-            detect ? await TextRecognizer.recognize(image).map(\.text) : []
-        })
-        onCount?(files.count)
+        let n = steps.count + 1
+        let url = folder.appendingPathComponent(String(format: "%02d", n))
+            .appendingPathExtension(Settings.saveHEIC ? "heic" : "png")
+        let look = Look.current, detect = Settings.detectContext
+        let save = Task.detached(priority: .userInitiated) { () -> URL? in
+            guard let data = Self.picture(n, step: step, look: look),
+                  (try? data.write(to: url, options: .atomic)) != nil else { return nil }
+            return url
+        }
+        let text = Task.detached(priority: .utility) {
+            detect ? await TextRecognizer.recognize(step.image).map(\.text) : []
+        }
+        steps.append((save, text))
+        onCount?(n)
     }
 
-    /// The recognized text of each picture, in the order of `files`.
-    func recognizedText() async -> [[String]] {
-        var all: [[String]] = []
-        for t in texts { all.append(await t.value) }
-        return all
+    /// Waits until every picture is written; returns the recognized text of each, in the order of `files`.
+    func finish() async -> [[String]] {
+        var files: [URL] = [], texts: [[String]] = []
+        for s in steps {
+            guard let url = await s.save.value else { continue }
+            files.append(url)
+            texts.append(await s.text.value)
+        }
+        self.files = files
+        return texts
     }
 
     /// Renames the folder (once the context is known) and keeps the file list in step.
@@ -185,7 +194,30 @@ final class StepsSession {
     /// its lower right, where the pointer would be (it's not in the picture). Two shapes and two colours, so the
     /// click and the step don't read as one thing or as an app's badge, and both hold on light and dark screens.
     /// Near the right or bottom edge the number moves inside. Drawn into the picture: steps are never edited.
-    static func stamp(_ n: Int, on image: CGImage, at p: CGPoint, scale: CGFloat) -> CGImage? {
+    /// The settings a picture is drawn with, read on the main thread when the click comes in.
+    struct Look: @unchecked Sendable {
+        let color: NSColor
+        let size: CGFloat
+        let watermark: String?
+        let heic: Bool
+
+        @MainActor static var current: Look {
+            let mark = Settings.watermarkEnabled ? Settings.watermarkText : ""
+            return Look(color: Settings.strokeColor, size: Settings.strokeSize,
+                        watermark: mark.isEmpty ? nil : mark, heic: Settings.saveHEIC)
+        }
+    }
+
+    /// The file data of one step: marker, watermark, PNG or HEIC.
+    nonisolated static func picture(_ n: Int, step: StepRecorder.Step, look: Look) -> Data? {
+        let stamped = stamp(n, on: step.image, at: step.point, scale: step.scale, color: look.color, size: look.size)
+        guard let out = Renderer.export(image: stamped ?? step.image, scale: step.scale, annotations: [],
+                                        watermark: look.watermark) else { return nil }
+        return Output.encode(out, scale: step.scale, heic: look.heic)
+    }
+
+    nonisolated static func stamp(_ n: Int, on image: CGImage, at p: CGPoint, scale: CGFloat,
+                                  color: NSColor, size: CGFloat) -> CGImage? {
         let w = image.width, h = image.height
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -198,7 +230,6 @@ final class StepsSession {
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
         defer { NSGraphicsContext.current = previous }
 
-        let color = Settings.strokeColor, size = Settings.strokeSize
         let line = size * scale
         let ring = 26 * scale
         let r = Renderer.counterRadius(size: size, scale: scale)
