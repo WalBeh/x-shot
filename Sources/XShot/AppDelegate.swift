@@ -33,6 +33,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let url = recording?.recorder.url { try? FileManager.default.removeItem(at: url) }
     }
 
+    /// Opening x-shot again while it runs (Spotlight, Finder): the way back when the menu-bar icon is hidden.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        statusItem.isVisible = true
+        openSettings()
+        return false
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainMenu.install()
         setupStatusItem()
@@ -49,6 +56,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: "x-shot")
+        // ⌘-drag the icon out of the menu bar to hide it; macOS remembers that. Opening x-shot again brings it back.
+        statusItem.autosaveName = "x-shot"
+        statusItem.behavior = .removalAllowed
 
         menu = NSMenu()
         let edit = NSMenuItem(title: L("Capture area + annotate", "Bereich aufnehmen + annotieren"), action: #selector(captureAndEdit), keyEquivalent: "6")

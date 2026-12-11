@@ -19,6 +19,8 @@ A small menu-bar app in Swift/AppKit. It has no dependencies, needs no account, 
   `2026-12-09_14-32-05_Chrome_github.com_fix-login-redirect.png`. On macOS 26 Apple Intelligence adds a short topic.
 - **Searchable**: URL, window title and recognized text go into the file's Spotlight metadata.
 - **Optional watermark**, bottom right.
+- **Icon optional**: ⌘-drag the menu-bar icon out of the menu bar to hide it; the shortcuts keep working. Open
+  x-shot again (Spotlight, Finder) to bring the icon back and open Settings.
 - **English or German** UI, following the system language.
 - **Universal** (Apple silicon + Intel), macOS 14 Sonoma or newer.
 
