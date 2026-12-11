@@ -240,7 +240,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let context = await rec.naming.value
         session.moveFolder(to: Naming.baseName(date: rec.date, context: context))
-        for url in session.files { FileMetadata.apply(context, to: url) }
+        let texts = await session.recognizedText()
+        for (url, lines) in zip(session.files, texts) {
+            var c = context
+            c.ocrLines = lines
+            FileMetadata.apply(c, to: url)
+        }
         Output.copyFiles(session.files)
         Feedback.shutter()
         if rec.edit { NSWorkspace.shared.activateFileViewerSelecting(session.files) }

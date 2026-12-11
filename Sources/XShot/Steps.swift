@@ -145,6 +145,8 @@ final class StepRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
 final class StepsSession {
     private(set) var folder: URL
     private(set) var files: [URL] = []
+    /// Each picture's own text, for Spotlight: the run may wander far from the screen it started on.
+    private var texts: [Task<[String], Never>] = []
     var onCount: ((Int) -> Void)?
 
     init(folder: URL) { self.folder = folder }
@@ -158,7 +160,18 @@ final class StepsSession {
         let url = folder.appendingPathComponent(name).appendingPathExtension(Settings.saveHEIC ? "heic" : "png")
         guard Output.save(doc, to: url) else { return }
         files.append(url)
+        let image = step.image, detect = Settings.detectContext
+        texts.append(Task.detached(priority: .utility) {
+            detect ? await TextRecognizer.recognize(image).map(\.text) : []
+        })
         onCount?(files.count)
+    }
+
+    /// The recognized text of each picture, in the order of `files`.
+    func recognizedText() async -> [[String]] {
+        var all: [[String]] = []
+        for t in texts { all.append(await t.value) }
+        return all
     }
 
     /// Renames the folder (once the context is known) and keeps the file list in step.
