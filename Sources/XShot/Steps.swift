@@ -10,10 +10,11 @@ import ScreenCaptureKit
 /// screenshot taken after the click, which would already show the menu the click opened: the stream keeps its
 /// last few frames, and a click takes the newest one that was on screen before it.
 final class StepRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
-    /// A click and the area just before it. `point` is in image pixels, origin top-left.
+    /// A click and the area just before it. `point` is in image pixels, origin top-left; nil for the picture
+    /// taken when the run stops (no click, so no marker).
     struct Step {
         let image: CGImage
-        let point: CGPoint
+        let point: CGPoint?
         let scale: CGFloat
     }
 
@@ -81,7 +82,8 @@ final class StepRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
     }
 
     /// Stops watching. Steps from clicks just before are still delivered (on the main queue) before this returns.
-    func stop() async {
+    /// Returns the area as it is now: what was typed after the last click is only in this picture.
+    func stop() async -> Step? {
         await MainActor.run {
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
@@ -89,10 +91,11 @@ final class StepRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         try? await Task.sleep(for: .milliseconds(80)) // a click's frame is picked 40 ms after it
         try? await stream?.stopCapture()
         stream = nil
-        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+        return await withCheckedContinuation { (done: CheckedContinuation<Step?, Never>) in
             queue.async { [self] in
+                let last = frames.last.flatMap { cgImage($0.pixels) }.map { Step(image: $0, point: nil, scale: scale) }
                 frames.removeAll()
-                DispatchQueue.main.async { done.resume() } // after the steps the queue handed to main
+                DispatchQueue.main.async { done.resume(returning: last) } // after the steps the queue handed to main
             }
         }
     }
@@ -167,8 +170,10 @@ final class StepsSession {
             detect ? await TextRecognizer.recognize(step.image).map(\.text) : []
         }
         steps.append((save, text))
-        onCount?(n)
+        if step.point != nil { onCount?(n) }
     }
+
+    var isEmpty: Bool { steps.isEmpty }
 
     /// Waits until every picture is written; returns the recognized text of each, in the order of `files`.
     func finish() async -> [[String]] {
@@ -207,9 +212,9 @@ final class StepsSession {
         }
     }
 
-    /// The file data of one step: marker, watermark, PNG or HEIC.
+    /// The file data of one step: marker (if it has a click), watermark, PNG or HEIC.
     nonisolated static func picture(_ n: Int, step: StepRecorder.Step, look: Look) -> Data? {
-        let stamped = stamp(n, on: step.image, at: step.point, scale: step.scale, color: look.color)
+        let stamped = step.point.flatMap { stamp(n, on: step.image, at: $0, scale: step.scale, color: look.color) }
         guard let out = Renderer.export(image: stamped ?? step.image, scale: step.scale, annotations: [],
                                         watermark: look.watermark) else { return nil }
         return Output.encode(out, scale: step.scale, heic: look.heic)

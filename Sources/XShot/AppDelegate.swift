@@ -233,7 +233,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Steps done: name the folder, put the pictures on the clipboard (as files) and, with ⌃6, show them in Finder.
     private func finishSteps(_ rec: Recording, _ recorder: StepRecorder, _ session: StepsSession) async {
-        await recorder.stop()
+        let end = await recorder.stop()
+        if let end, !session.isEmpty { session.add(end) } // how it ended, without a marker
         let texts = await session.finish()
         guard !session.files.isEmpty else {
             rec.naming.cancel()

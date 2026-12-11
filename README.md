@@ -113,9 +113,10 @@ can paste it straight into Slack or WhatsApp.
 Steps work the same way, with the number of steps in the badge. Each click inside the red frame saves the area as it
 was just before the click (so a menu the click opens is not yet in it): a thin dashed ring in your last colour marks the
 click, a black disc beside it the step number.
-Clicks outside the frame and the second click of a double-click don't count. When you stop, the folder gets its name
-(`01.png`, `02.png`, … inside), the pictures are on the clipboard as files, and after ⌃6 Finder shows them. Delete a
-wrong step there, or annotate one with *Annotate image…* in the menu.
+Clicks outside the frame and the second click of a double-click don't count. Text you type shows up in the picture of
+the next click. When you stop, one last picture without a marker shows how it ended, including what you typed after
+the last click. The folder gets its name (`01.png`, `02.png`, … inside), the pictures are on the clipboard as files,
+and after ⌃6 Finder shows them. Delete a wrong step there, or annotate one with *Annotate image…* in the menu.
 
 Editor keys:
 - **Tools:** `V` select/move, `A` arrow, `R` rectangle, `O` oval, `P` pen, `T` text, `H` highlight, `B` pixelate,
