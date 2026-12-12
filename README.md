@@ -8,6 +8,8 @@ A small menu-bar app in Swift/AppKit. It has no dependencies, needs no account, 
 - **Region, window or whole screen**: drag for a region, press Space and click for a single window, click for the
   whole screen.
 - **Clipboard first**: the capture is on the clipboard the moment you let go, before the editor opens.
+- **Format for chat**: copy formatted text, press ⌃7, then paste into Slack or WhatsApp. Headings, lists, links,
+  emphasis, code and simple tables are converted to chat-friendly text.
 - **Short videos**: press V in the capture overlay to record a region, window or screen as a silent MP4 instead.
   Clicks are shown on macOS 15+. Trim it afterwards; the file lands on the clipboard, ready to paste into a chat.
 - **Annotate**: arrow (straight or curved), rectangle, oval, pen, text, highlighter, pixelate, numbered markers,
@@ -34,6 +36,8 @@ What changed in each version: [CHANGELOG](CHANGELOG.md).
 - **No telemetry, no analytics, no crash reporting, no account.**
 - **Recognition runs on the Mac.** Text recognition uses Apple's Vision framework. AI naming uses Apple's on-device
   model through the Foundation Models framework; Private Cloud Compute is not used.
+- **No clipboard monitoring.** The formatter reads the clipboard only when you press ⌃7 or choose *Format for chat*. Conversion happens locally
+  without loading images or following links. x-shot keeps no history.
 - **What x-shot stores, and where:**
   - Screenshots and videos go to `~/Pictures/x-shot/`, or the folder you choose. With saving turned off, videos go to
     a temporary folder, because the clipboard holds the file.
@@ -88,6 +92,23 @@ xattr -dr com.apple.quarantine /Applications/x-shot.app
 |---|---|
 | ⌃6 | Capture, then the editor opens (the raw shot is already on the clipboard and saved) |
 | ⌃⇧6 | Capture to the clipboard and file only |
+| ⌃7 | Format copied HTML for chat, with a shutter sound on success |
+
+### Format for chat
+
+**⌘C → ⌃7 → ⌘V**. Select formatted text in Codex, Claude Code, Antigravity or a web page. Copy it,
+press Control-7 (or choose **Format for chat** from the x-shot menu), then paste into your chat.
+
+On success, you hear the shutter sound and the formatted text replaces the original clipboard item.
+The selection must include HTML and be at most 1 MB of HTML. Plain text, images, files and multiple items
+stay unchanged. If nothing happens, try selecting text with the mouse. An app's copy button may supply
+only plain text.
+
+Headings become bold, links include their web address and simple tables use spaces in a monospaced block.
+The result uses common Slack markup and WhatsApp formatting. Rendering depends on the receiving app and its
+settings. In Slack's markup mode, formatting appears after sending. Wide tables may wrap on narrow screens.
+
+### Captures
 
 After ⌃6 or ⌃⇧6:
 
@@ -149,10 +170,11 @@ macOS 26 SDK), AI naming is compiled in. The framework is weak-linked, so the ap
 signature. With ad-hoc signing every rebuild counts as a new app, so a stable identity, even a self-signed one, saves
 granting the permission again.
 
-**Releases** are built locally. `./build.sh release v0.2.0` makes the universal zip, tags the commit and publishes a
+**Releases** are built locally. `./build.sh release v0.4.0` makes the universal zip, tags the commit and publishes a
 GitHub release with the zip attached. It needs `gh` and a clean working tree, and it asks before tagging and pushing.
 
 **Dev checks:**
+- `tools/test-chat.sh` tests chat formatting using a private pasteboard.
 - `x-shot --render-test out.png` renders all annotation types.
 - `x-shot --name-test a.png …` runs text recognition and naming.
 - `open -n -W x-shot.app --args --window-test out.png` captures the frontmost window.

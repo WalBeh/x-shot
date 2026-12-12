@@ -68,6 +68,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(edit)
         menu.addItem(quick)
         menu.addItem(NSMenuItem(title: L("Annotate image…", "Bild annotieren…"), action: #selector(openImage), keyEquivalent: ""))
+        let chat = NSMenuItem(title: L("Format for chat", "Für Chat formatieren"), action: #selector(formatForChat), keyEquivalent: "7")
+        chat.keyEquivalentModifierMask = [.control]
+        menu.addItem(chat)
         menu.addItem(.separator())
         menu.addItem(aiStatusItem)
         menu.addItem(.separator())
@@ -109,8 +112,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let quick = HotKey(keyCode: kVK_ANSI_6, modifiers: controlKey | shiftKey) { [weak self] in
             MainActor.assumeIsolated { self?.captureQuick() }
         }
-        hotKeys = [edit, quick].compactMap { $0 }
-        if hotKeys.count < 2 { NSLog("x-shot: could not register all hotkeys") }
+        let chat = HotKey(keyCode: kVK_ANSI_7, modifiers: controlKey) { [weak self] in
+            MainActor.assumeIsolated { self?.formatForChat() }
+        }
+        hotKeys = [edit, quick, chat].compactMap { $0 }
+        if hotKeys.count < 3 { NSLog("x-shot: could not register all hotkeys") }
+    }
+
+    @objc private func formatForChat() {
+        if ChatFormatter.convert(.general) { Feedback.shutter() }
     }
 
     // MARK: Capture

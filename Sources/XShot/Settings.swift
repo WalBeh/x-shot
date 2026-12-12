@@ -119,6 +119,7 @@ struct SettingsView: View {
             Section(L("Shortcuts", "Tastenkürzel")) {
                 LabeledContent(L("Capture + annotate", "Aufnehmen + annotieren"), value: "⌃6")
                 LabeledContent(L("Clipboard only", "Nur in die Zwischenablage"), value: "⌃⇧6")
+                LabeledContent(L("Format for chat", "Für Chat formatieren"), value: "⌃7")
                 LabeledContent(L("In the editor", "Im Editor"),
                                value: L("⏎ done · Esc discard · ⌘C copy · ⌘Z", "⏎ fertig · Esc verwerfen · ⌘C kopieren · ⌘Z"))
             }

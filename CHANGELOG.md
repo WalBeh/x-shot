@@ -2,6 +2,14 @@
 
 All notable changes to x-shot. Versions follow [semantic versioning](https://semver.org).
 
+## [0.4.0] - 2026-12-12
+
+### Added
+- **Format for chat** (⌃7) prepares selected text for Slack and WhatsApp. Copy with ⌘C, press ⌃7, then
+  paste with ⌘V. Headings, lists, emphasis, links and code carry over. Simple tables use aligned text.
+- Conversion runs locally on demand. A shutter sound confirms success. Plain text, images and files
+  stay untouched.
+
 ## [0.3.5] - 2026-12-11
 
 ### Added
@@ -108,6 +116,7 @@ First release.
   macOS 26.
 - Universal build (Apple silicon + Intel), macOS 14 or newer.
 
+[0.4.0]: https://github.com/WalBeh/x-shot/compare/v0.3.5...v0.4.0
 [0.3.5]: https://github.com/WalBeh/x-shot/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/WalBeh/x-shot/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/WalBeh/x-shot/compare/v0.3.2...v0.3.3
