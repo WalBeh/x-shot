@@ -96,17 +96,50 @@ xattr -dr com.apple.quarantine /Applications/x-shot.app
 
 ### Format for chat
 
-**⌘C → ⌃7 → ⌘V**. Select formatted text in Codex, Claude Code, Antigravity or a web page. Copy it,
-press Control-7 (or choose **Format for chat** from the x-shot menu), then paste into your chat.
+**⌘C → ⌃7 → ⌘V**. If pasting into a plain text field loses links or list bullets, try Control-7
+between copying and pasting. x-shot reads the HTML that the source app copied and replaces the
+clipboard contents with plain text that keeps those details visible.
 
-On success, you hear the shutter sound and the formatted text replaces the original clipboard item.
-The selection must include HTML and be at most 1 MB of HTML. Plain text, images, files and multiple items
-stay unchanged. If nothing happens, try selecting text with the mouse. An app's copy button may supply
-only plain text.
+**Is this Markdown?** It uses a few Markdown-like conventions for Slack and WhatsApp. For example,
+bold becomes `*bold*` (one asterisk on each side), while standard Markdown uses `**bold**`.
+In a plain text editor the markers stay visible. In Slack's markup mode, formatting appears after sending.
 
-Headings become bold, links include their web address and simple tables use spaces in a monospaced block.
-The result uses common Slack markup and WhatsApp formatting. Rendering depends on the receiving app and its
-settings. In Slack's markup mode, formatting appears after sending. Wide tables may wrap on narrow screens.
+**Try it in TextEdit.** Open a plain text document (Format → Make Plain Text). Select the sentence
+below in your browser and copy it with ⌘C. Paste once, press ⌃7, then paste again on a new line.
+The second paste includes the web address behind the link.
+
+**Before** · A link on a web page
+
+Read the [release notes](https://github.com/WalBeh/x-shot/releases) before updating.
+
+**After ⌃7**
+
+```text
+Read the release notes (https://github.com/WalBeh/x-shot/releases) before updating.
+```
+
+**Before** · A checklist copied from an AI assistant or a web page
+
+**Before the demo**
+
+- Run `./build.sh`.
+- Test the *new* shortcut.
+
+**After ⌃7**
+
+```text
+*Before the demo*
+
+• Run `./build.sh`.
+• Test the _new_ shortcut.
+```
+
+Headings become bold. Simple tables use aligned text in a monospaced block and may wrap on narrow screens.
+
+**No change?** A shutter sound confirms conversion. The shortcut (also available as **Format for chat**
+in the x-shot menu) needs a single clipboard item with up to 1 MB of HTML. Try selecting text directly
+in Codex, Claude Code or Antigravity. A copy button may supply only plain text. Plain text, images,
+files and multiple items stay unchanged.
 
 ### Captures
 
