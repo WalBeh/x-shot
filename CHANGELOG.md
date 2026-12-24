@@ -2,6 +2,16 @@
 
 All notable changes to x-shot. Versions follow [semantic versioning](https://semver.org).
 
+## [0.5.0] - 2026-12-24
+
+### Added
+- Select an annotation with `V` to see its style in the toolbar. Hover over a colour to preview it.
+- XS (1.5 pt) and dashed lines for arrows, rectangles, ovals and pen strokes.
+- Regular, Bold and Mono for new and existing text.
+- Drag a corner to resize a rectangle or oval. Hold Shift to keep both sides equal.
+- Option-drag to duplicate, including automatic numbering. Arrow keys move a selection by one point
+  or ten with Shift.
+
 ## [0.4.0] - 2026-12-12
 
 ### Added
@@ -116,6 +126,7 @@ First release.
   macOS 26.
 - Universal build (Apple silicon + Intel), macOS 14 or newer.
 
+[0.5.0]: https://github.com/WalBeh/x-shot/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/WalBeh/x-shot/compare/v0.3.5...v0.4.0
 [0.3.5]: https://github.com/WalBeh/x-shot/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/WalBeh/x-shot/compare/v0.3.3...v0.3.4

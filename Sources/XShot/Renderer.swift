@@ -7,20 +7,20 @@ enum Renderer {
     static func fontSize(for size: CGFloat) -> CGFloat { 10 + size * 2.5 }
     static func counterRadius(size: CGFloat, scale: CGFloat) -> CGFloat { (8 + size * 1.6) * scale }
 
-    static func textAttributes(size: CGFloat, scale: CGFloat, color: NSColor, outline: Bool) -> [NSAttributedString.Key: Any] {
+    static func textAttributes(_ style: AnnotationStyle, scale: CGFloat, outline: Bool) -> [NSAttributedString.Key: Any] {
         var attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: fontSize(for: size) * scale, weight: .bold),
-            .foregroundColor: color,
+            .font: style.face.font(at: fontSize(for: style.size) * scale),
+            .foregroundColor: style.color,
         ]
         if outline {
-            attrs[.strokeColor] = color.contrasting
+            attrs[.strokeColor] = style.color.contrasting
             attrs[.strokeWidth] = 22.0 // positive = outline only, % of font size
         }
         return attrs
     }
 
-    static func textBounds(_ s: String, at p: CGPoint, size: CGFloat, scale: CGFloat) -> CGRect {
-        let attrs = textAttributes(size: size, scale: scale, color: .black, outline: false)
+    static func textBounds(_ s: String, at p: CGPoint, style: AnnotationStyle, scale: CGFloat) -> CGRect {
+        let attrs = textAttributes(style, scale: scale, outline: false)
         return CGRect(origin: p, size: (s as NSString).size(withAttributes: attrs))
     }
 
@@ -58,7 +58,14 @@ enum Renderer {
 
     static func draw(_ a: Annotation, base: CGImage, scale: CGFloat) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let w = a.size * scale
+        let w = a.style.size * scale
+        func stroke(_ path: NSBezierPath) {
+            path.lineWidth = w
+            if a.style.dashed {
+                path.setLineDash([max(5 * scale, 3 * w), max(4 * scale, 2 * w)], count: 2, phase: 0)
+            }
+            path.stroke()
+        }
         ctx.saveGState()
         defer { ctx.restoreGState() }
 
@@ -70,25 +77,23 @@ enum Renderer {
             ctx.endTransparencyLayer()
         }
 
-        a.color.setStroke()
-        a.color.setFill()
+        a.style.color.setStroke()
+        a.style.color.setFill()
 
         switch a.shape {
         case let .arrow(s, e, bend):
-            withShadow { drawArrow(from: s, to: e, bend: bend, width: w) }
+            withShadow { drawArrow(from: s, to: e, bend: bend, width: w, stroke: stroke) }
 
         case let .rect(r):
             withShadow {
                 let p = NSBezierPath(roundedRect: r.standardized, xRadius: w * 0.8, yRadius: w * 0.8)
-                p.lineWidth = w
-                p.stroke()
+                stroke(p)
             }
 
         case let .ellipse(r):
             withShadow {
                 let p = NSBezierPath(ovalIn: r.standardized)
-                p.lineWidth = w
-                p.stroke()
+                stroke(p)
             }
 
         case let .pen(points):
@@ -97,40 +102,40 @@ enum Renderer {
                 let p = NSBezierPath()
                 p.move(to: first)
                 for pt in points.dropFirst() { p.line(to: pt) }
-                p.lineWidth = w
                 p.lineCapStyle = .round
                 p.lineJoinStyle = .round
-                p.stroke()
+                stroke(p)
             }
 
         case let .highlight(r):
             ctx.setBlendMode(.multiply)
-            a.color.withAlphaComponent(0.45).setFill()
+            a.style.color.withAlphaComponent(0.45).setFill()
             NSBezierPath(rect: r.standardized).fill()
 
         case let .pixelate(r):
             pixelate(r, base: base, scale: scale, in: ctx)
 
         case let .counter(n, c):
-            let radius = counterRadius(size: a.size, scale: scale)
+            let radius = counterRadius(size: a.style.size, scale: scale)
             withShadow {
                 NSBezierPath(ovalIn: CGRect(x: c.x - radius, y: c.y - radius, width: 2 * radius, height: 2 * radius)).fill()
             }
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: radius * 1.15, weight: .bold),
-                .foregroundColor: a.color.contrasting,
+                .foregroundColor: a.style.color.contrasting,
             ]
             let label = "\(n)" as NSString
             let size = label.size(withAttributes: attrs)
             label.draw(at: CGPoint(x: c.x - size.width / 2, y: c.y - size.height / 2), withAttributes: attrs)
 
         case let .text(s, p):
-            NSAttributedString(string: s, attributes: textAttributes(size: a.size, scale: scale, color: a.color, outline: true)).draw(at: p)
-            NSAttributedString(string: s, attributes: textAttributes(size: a.size, scale: scale, color: a.color, outline: false)).draw(at: p)
+            NSAttributedString(string: s, attributes: textAttributes(a.style, scale: scale, outline: true)).draw(at: p)
+            NSAttributedString(string: s, attributes: textAttributes(a.style, scale: scale, outline: false)).draw(at: p)
         }
     }
 
-    private static func drawArrow(from s: CGPoint, to e: CGPoint, bend: CGPoint?, width w: CGFloat) {
+    private static func drawArrow(from s: CGPoint, to e: CGPoint, bend: CGPoint?, width w: CGFloat,
+                                  stroke: (NSBezierPath) -> Void) {
         let control = ArrowGeometry.control(s, e, bend: bend)
         let length = ArrowGeometry.length(ArrowGeometry.points(s, e, bend: bend))
         guard length > 1 else { return }
@@ -155,9 +160,8 @@ enum Renderer {
         } else {
             shaft.line(to: shaftEnd)
         }
-        shaft.lineWidth = w
         shaft.lineCapStyle = .round
-        shaft.stroke()
+        stroke(shaft)
 
         let tip = NSBezierPath()
         tip.move(to: e)

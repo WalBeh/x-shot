@@ -9,6 +9,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     private var toolControl: NSSegmentedControl!
     private var sizeControl: NSSegmentedControl!
+    private var lineControl: NSSegmentedControl!
+    private let fontControl = NSPopUpButton()
+    private let colors = NSStackView()
     private var swatches: [ColorSwatch] = []
 
     init(doc: ShotDocument) {
@@ -43,24 +46,55 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         toolControl = tools
 
-        let colors = NSStackView()
         colors.spacing = 4
         for (i, c) in Palette.colors.enumerated() {
             let swatch = ColorSwatch(color: c, tag: i, target: self, action: #selector(colorChanged(_:)))
             swatch.toolTip = "\(Palette.names[i])  (\(i + 1))"
+            swatch.setAccessibilityLabel(Palette.names[i])
+            swatch.onPreview = { [weak canvas] in canvas?.previewColor($0) }
             swatches.append(swatch)
             colors.addArrangedSubview(swatch)
         }
 
-        let sizes = NSSegmentedControl(labels: ["S", "M", "L"], trackingMode: .selectOne,
+        let sizes = NSSegmentedControl(labels: ["XS", "S", "M", "L"], trackingMode: .selectOne,
                                        target: self, action: #selector(sizeChanged(_:)))
-        sizes.toolTip = L("Line width", "Strichstärke")
+        sizes.toolTip = L("Size", "Größe")
+        sizes.setToolTip(L("Extra thin", "Dünn"), forSegment: 0)
         sizeControl = sizes
+
+        let samples = [L("Solid", "Durchgezogen"), L("Dashed", "Gestrichelt")]
+        let images = samples.enumerated().map { index, label in
+            let image = NSImage(size: NSSize(width: 22, height: 12), flipped: false) { _ in
+                let path = NSBezierPath()
+                path.move(to: NSPoint(x: 0, y: 6))
+                path.line(to: NSPoint(x: 22, y: 6))
+                path.lineWidth = 2
+                if index == 1 { path.setLineDash([6, 2], count: 2, phase: 0) }
+                NSColor.black.setStroke()
+                path.stroke()
+                return true
+            }
+            image.isTemplate = true
+            image.accessibilityDescription = label
+            return image
+        }
+        let lines = NSSegmentedControl(images: images, trackingMode: .selectOne,
+                                       target: self, action: #selector(lineChanged(_:)))
+        for (i, label) in samples.enumerated() { lines.setToolTip(label, forSegment: i) }
+        lineControl = lines
+
+        fontControl.addItems(withTitles: TextFace.allCases.map(\.title))
+        fontControl.toolTip = L("Font", "Schrift")
+        fontControl.target = self
+        fontControl.action = #selector(fontChanged(_:))
+        for control in [sizes, lines, fontControl] as [NSControl] {
+            control.refusesFirstResponder = true
+        }
 
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
 
-        var items: [NSView] = [tools, colors, sizes, spacer]
+        var items: [NSView] = [tools, colors, sizes, lines, fontControl, spacer]
         if doc.isWindow {
             let box = NSButton(checkboxWithTitle: L("Background", "Hintergrund"), target: self, action: #selector(backgroundChanged(_:)))
             box.toolTip = L("Window on a gradient with margin and shadow, for sharing", "Fenster auf Verlauf mit Rand und Schatten, zum Teilen")
@@ -81,7 +115,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
         let bar = NSStackView(views: items)
         bar.orientation = .horizontal
-        bar.spacing = 12
+        bar.spacing = 8
+        bar.detachesHiddenViews = true
         bar.edgeInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
         bar.translatesAutoresizingMaskIntoConstraints = false
         canvas.translatesAutoresizingMaskIntoConstraints = false
@@ -98,6 +133,14 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             canvas.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             canvas.bottomAnchor.constraint(equalTo: root.bottomAnchor),
         ])
+        // Reserve room for the wider of the two context controls even on a small capture.
+        func toolbarWidth() -> CGFloat {
+            ceil(bar.fittingSize.width - min(lines.fittingSize.width, fontControl.fittingSize.width) - bar.spacing)
+        }
+        if toolbarWidth() > 960 {
+            for case let control as NSControl in items { control.controlSize = .small }
+        }
+        window?.minSize.width = max(780, toolbarWidth())
         window?.contentView = root
     }
 
@@ -125,12 +168,18 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     @objc private func colorChanged(_ sender: NSButton) {
         canvas.setColor(Palette.colors[sender.tag])
-        window?.makeFirstResponder(canvas)
     }
 
     @objc private func sizeChanged(_ sender: NSSegmentedControl) {
-        canvas.setSize(Palette.sizes[sender.selectedSegment])
-        window?.makeFirstResponder(canvas)
+        canvas.setSize(Palette.displaySizes[sender.selectedSegment])
+    }
+
+    @objc private func lineChanged(_ sender: NSSegmentedControl) {
+        canvas.setDashed(sender.selectedSegment == 1)
+    }
+
+    @objc private func fontChanged(_ sender: NSPopUpButton) {
+        canvas.setFace(TextFace.allCases[sender.indexOfSelectedItem])
     }
 
     @objc private func backgroundChanged(_ sender: NSButton) {
@@ -164,9 +213,18 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     private func syncToolbar() {
         toolControl.selectedSegment = Tool.allCases.firstIndex(of: canvas.tool) ?? 0
-        sizeControl.selectedSegment = Palette.sizes.firstIndex(of: canvas.size) ?? 1
-        for s in swatches { s.isCurrent = Palette.colors[s.tag] == canvas.color }
+        let context = canvas.styleTool, style = canvas.currentStyle
+        colors.isHidden = context == .pixelate
+        sizeControl.isHidden = context == .pixelate || context == .highlight
+        sizeControl.selectedSegment = Palette.displaySizes.firstIndex(of: style.size) ?? 2
+        lineControl.isHidden = !context.hasStroke
+        lineControl.selectedSegment = style.dashed ? 1 : 0
+        fontControl.isHidden = context != .text
+        fontControl.selectItem(withTitle: style.face.title)
+        for s in swatches { s.isCurrent = Palette.colors[s.tag] == style.color }
     }
+
+    func windowDidResignKey(_ notification: Notification) { canvas.previewColor(nil) }
 
     func windowWillClose(_ notification: Notification) {
         canvas.cancelText()
@@ -178,11 +236,15 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
 final class ColorSwatch: NSButton {
     private let swatchColor: NSColor
+    var onPreview: ((NSColor?) -> Void)?
     var isCurrent = false { didSet { needsDisplay = true } }
 
     init(color: NSColor, tag: Int, target: AnyObject, action: Selector) {
         swatchColor = color
         super.init(frame: NSRect(x: 0, y: 0, width: 22, height: 22))
+        refusesFirstResponder = true
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                       owner: self, userInfo: nil))
         self.tag = tag
         self.target = target
         self.action = action
@@ -194,6 +256,9 @@ final class ColorSwatch: NSButton {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    override func mouseEntered(with event: NSEvent) { onPreview?(swatchColor) }
+    override func mouseExited(with event: NSEvent) { onPreview?(nil) }
 
     override func draw(_ dirtyRect: NSRect) {
         let dot = NSBezierPath(ovalIn: bounds.insetBy(dx: 4, dy: 4))
@@ -224,24 +289,37 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     var onCopy: (() -> Void)?
 
     private(set) var tool: Tool = .arrow
-    private(set) var color: NSColor = Settings.strokeColor
-    private(set) var size: CGFloat = Settings.strokeSize
+    private var defaults = AnnotationStyle(color: Settings.strokeColor, size: Settings.strokeSize)
+    private var preview: NSColor?
+
+    private var selection: Annotation? {
+        guard let i = selected, doc.annotations.indices.contains(i) else { return nil }
+        return doc.annotations[i]
+    }
+    var styleTool: Tool { textField != nil ? .text : selection?.tool ?? tool }
+    var currentStyle: AnnotationStyle { textField != nil ? textStyle : selection?.style ?? defaults }
 
     private var undoStack: [[Annotation]] = []
     private var redoStack: [[Annotation]] = []
     private var draft: Annotation?
-    private var selected: Int?
+    private var selected: Int? {
+        didSet {
+            preview = nil
+            needsDisplay = true
+            onStateChange?()
+        }
+    }
     private var dragStart: CGPoint?
     private var dragSnapshot: [Annotation]?
     private var dragOriginal: Annotation?
-    private var moved = false
-    /// Arrow handle being dragged: 0 = start, 1 = tip, 2 = bend (middle).
+    private var duplicateOnDrag = false
+    /// An arrow endpoint/bend or a corner of a rectangle/ellipse.
     private var dragHandle: Int?
 
     private var textField: NSTextField?
     private var textOrigin: CGPoint = .zero
     private var textEditingIndex: Int?
-    private var textStyle: (color: NSColor, size: CGFloat) = (Settings.strokeColor, Settings.strokeSize)
+    private var textStyle = AnnotationStyle(color: Settings.strokeColor, size: Settings.strokeSize)
 
     init(doc: ShotDocument) {
         self.doc = doc
@@ -326,17 +404,20 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         ctx.translateBy(x: r.minX, y: r.minY)
         ctx.scaleBy(x: zoom, y: zoom)
         for (i, a) in doc.annotations.enumerated() where i != textEditingIndex {
-            Renderer.draw(a, base: doc.image, scale: doc.scale)
+            var visible = a
+            if i == selected, let preview { visible.style.color = preview }
+            Renderer.draw(visible, base: doc.image, scale: doc.scale)
         }
         if let draft { Renderer.draw(draft, base: doc.image, scale: doc.scale) }
         if doc.watermark, !doc.background, !Settings.watermarkText.isEmpty {
             Renderer.drawWatermark(Settings.watermarkText, imageSize: doc.pixelSize, scale: doc.scale)
         }
-        if let s = selected, s < doc.annotations.count, let handles = arrowHandles(s) {
+        if let a = selection, let handles = handles(for: a) {
             for (i, h) in handles.enumerated() {
-                let r = (i == 2 ? 7 : 5.5) / zoom
+                let bend = a.tool == .arrow && i == 2
+                let r = (bend ? 7 : 5.5) / zoom
                 let dot = NSBezierPath(ovalIn: CGRect(x: h.x - r, y: h.y - r, width: 2 * r, height: 2 * r))
-                (i == 2 ? NSColor.white : NSColor.white.withAlphaComponent(0.85)).setFill()
+                (bend ? NSColor.white : NSColor.white.withAlphaComponent(0.85)).setFill()
                 dot.fill()
                 dot.lineWidth = 1.5 / zoom
                 NSColor.black.withAlphaComponent(0.7).setStroke()
@@ -366,7 +447,7 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        layoutTextField()
+        updateTextAppearance()
         window?.invalidateCursorRects(for: self)
     }
 
@@ -381,34 +462,49 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         onStateChange?()
     }
 
-    func setColor(_ c: NSColor) {
-        color = c
-        Settings.strokeColor = c
-        if let s = selected, s < doc.annotations.count {
-            pushUndo()
-            doc.annotations[s].color = c
+    func previewColor(_ color: NSColor?) {
+        guard preview != color, styleTool != .pixelate, selected != nil || textField != nil else { return }
+        preview = color
+        updateTextAppearance()
+        needsDisplay = true
+    }
+
+    private func changeStyle<T>(_ key: WritableKeyPath<AnnotationStyle, T>, to value: T) {
+        preview = nil
+        defaults[keyPath: key] = value
+        if textField != nil {
+            textStyle[keyPath: key] = value
+            updateTextAppearance()
+        } else if let i = selected {
+            var style = doc.annotations[i].style
+            style[keyPath: key] = value
+            if style != doc.annotations[i].style {
+                pushUndo()
+                doc.annotations[i].style = style
+            }
         }
-        textField?.textColor = c
-        textStyle.color = c
         needsDisplay = true
         onStateChange?()
     }
 
-    func setSize(_ s: CGFloat) {
-        size = s
-        Settings.strokeSize = s
-        if let i = selected, i < doc.annotations.count {
-            pushUndo()
-            doc.annotations[i].size = s
-        }
-        // Also applies to text being typed, like the colour does.
-        textStyle.size = s
-        if let field = textField {
-            field.font = NSFont.systemFont(ofSize: Renderer.fontSize(for: s) * doc.scale * zoom, weight: .bold)
-            layoutTextField()
-        }
-        needsDisplay = true
-        onStateChange?()
+    func setColor(_ color: NSColor) {
+        guard styleTool != .pixelate else { return }
+        changeStyle(\.color, to: color)
+        Settings.strokeColor = color
+    }
+
+    func setSize(_ size: CGFloat) {
+        guard styleTool != .pixelate, styleTool != .highlight else { return }
+        changeStyle(\.size, to: size)
+        Settings.strokeSize = size
+    }
+
+    func setDashed(_ dashed: Bool) {
+        if styleTool.hasStroke { changeStyle(\.dashed, to: dashed) }
+    }
+
+    func setFace(_ face: TextFace) {
+        if styleTool == .text { changeStyle(\.face, to: face) }
     }
 
     private func add(_ a: Annotation) {
@@ -418,8 +514,8 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         needsDisplay = true
     }
 
-    private func pushUndo() {
-        undoStack.append(doc.annotations)
+    private func pushUndo(_ before: [Annotation]? = nil) {
+        undoStack.append(before ?? doc.annotations)
         if undoStack.count > 200 { undoStack.removeFirst() }
         redoStack.removeAll()
     }
@@ -470,7 +566,7 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             if case let .arrow(s, e, bend) = a.shape {
                 let points = ArrowGeometry.points(s, e, bend: bend)
                 let d = zip(points, points.dropFirst()).map { distance(p, toSegment: $0.0, $0.1) }.min() ?? .infinity
-                if d <= tolerance + a.size * doc.scale { return i }
+                if d <= tolerance + a.style.size * doc.scale { return i }
             } else if a.bounds(scale: doc.scale).insetBy(dx: -tolerance, dy: -tolerance).contains(p) {
                 return i
             }
@@ -478,17 +574,25 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         return nil
     }
 
-    /// Start, tip and bend handle of the selected arrow (nil if annotation `i` is no arrow).
-    private func arrowHandles(_ i: Int) -> [CGPoint]? {
-        guard case let .arrow(s, e, bend) = doc.annotations[i].shape else { return nil }
-        return [s, e, ArrowGeometry.middle(s, e, bend: bend)]
+    private func handles(for a: Annotation) -> [CGPoint]? {
+        switch a.shape {
+        case let .arrow(s, e, bend):
+            return [s, e, ArrowGeometry.middle(s, e, bend: bend)]
+        case let .rect(r), let .ellipse(r):
+            // Clockwise, so the opposite corner is two positions away.
+            return [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY),
+                    CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)]
+        default: return nil
+        }
     }
 
-    private func arrowHandle(at p: CGPoint) -> Int? {
-        guard let s = selected, s < doc.annotations.count, let handles = arrowHandles(s) else { return nil }
+    private func handle(at p: CGPoint) -> Int? {
+        guard let a = selection, let points = handles(for: a) else { return nil }
+        func distance(_ i: Int) -> CGFloat { hypot(points[i].x - p.x, points[i].y - p.y) }
         let reach = 10 / zoom
-        // Bend handle first: on a short arrow the handles overlap, and bending is the point.
-        return [2, 1, 0].first { hypot(handles[$0].x - p.x, handles[$0].y - p.y) <= reach }
+        if a.tool == .arrow, distance(2) <= reach { return 2 }
+        guard let i = points.indices.min(by: { distance($0) < distance($1) }), distance(i) <= reach else { return nil }
+        return i
     }
 
     private func isText(_ i: Int) -> Bool {
@@ -504,12 +608,12 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         window?.makeFirstResponder(self)
         let p = imagePoint(event)
 
-        if let h = arrowHandle(at: p), let s = selected {
+        let duplicate = tool == .select && event.modifierFlags.contains(.option)
+        if !duplicate, let h = handle(at: p) {
             dragHandle = h
             dragStart = p
             dragSnapshot = doc.annotations
-            dragOriginal = doc.annotations[s]
-            moved = false
+            dragOriginal = selection
             return
         }
 
@@ -525,16 +629,16 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
                 dragStart = p
                 dragSnapshot = doc.annotations
                 dragOriginal = doc.annotations[s]
-                moved = false
+                duplicateOnDrag = duplicate
             }
         case .text:
             if let i = hit(p), isText(i) { beginText(at: p, editing: i) } else { beginText(at: p, editing: nil) }
         case .counter:
-            add(Annotation(shape: .counter(doc.nextCounter, p), color: color, size: size))
+            add(Annotation(shape: .counter(doc.nextCounter, p), style: defaults))
         default:
             selected = nil
             dragStart = p
-            draft = Annotation(shape: shape(from: p, to: p, constrain: false), color: color, size: size)
+            draft = Annotation(shape: shape(from: p, to: p, constrain: false), style: defaults)
         }
         needsDisplay = true
     }
@@ -544,7 +648,6 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         let p = imagePoint(event)
         if let h = dragHandle, let s = selected, let original = dragOriginal,
            case let .arrow(a, b, bend) = original.shape {
-            moved = true
             var shape: Annotation.Shape
             switch h {
             case 0: shape = .arrow(p, b, bend: bend)
@@ -555,9 +658,25 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
                 shape = .arrow(a, b, bend: straight ? nil : p)
             }
             doc.annotations[s].shape = shape
-        } else if tool == .select, let s = selected, let original = dragOriginal {
-            moved = true
-            doc.annotations[s] = original.offsetBy(dx: p.x - start.x, dy: p.y - start.y)
+        } else if let h = dragHandle, let s = selected, let original = dragOriginal,
+                  let corners = handles(for: original) {
+            let fixed = corners[(h + 2) % 4]
+            let target = CGPoint(x: corners[h].x + p.x - start.x, y: corners[h].y + p.y - start.y)
+            var resized = original
+            resized.shape = shape(from: fixed, to: target, constrain: event.modifierFlags.contains(.shift), using: original.tool)
+            if resized.isMeaningful { doc.annotations[s] = resized }
+        } else if tool == .select, let s = selected, var original = dragOriginal {
+            var index = s
+            if duplicateOnDrag {
+                guard p != start else { return }
+                if case let .counter(_, center) = original.shape { original.shape = .counter(doc.nextCounter, center) }
+                dragOriginal = original
+                duplicateOnDrag = false
+                index = doc.annotations.count
+                doc.annotations.append(original)
+                selected = index
+            }
+            doc.annotations[index] = original.offsetBy(dx: p.x - start.x, dy: p.y - start.y)
         } else if var d = draft {
             if case var .pen(points) = d.shape {
                 points.append(p)
@@ -571,10 +690,7 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     }
 
     override func mouseUp(with event: NSEvent) {
-        if tool == .select || dragHandle != nil, moved, let snapshot = dragSnapshot {
-            undoStack.append(snapshot)
-            redoStack.removeAll()
-        }
+        if let snapshot = dragSnapshot, snapshot != doc.annotations { pushUndo(snapshot) }
         if let d = draft, d.isMeaningful {
             add(d)
             // Keep a new arrow selected so its handles show: drag the middle one to bend it.
@@ -585,12 +701,12 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         dragStart = nil
         dragSnapshot = nil
         dragOriginal = nil
-        moved = false
+        duplicateOnDrag = false
         needsDisplay = true
     }
 
     /// Shape for the current tool between two points. Shift = square/circle or 45° arrow.
-    private func shape(from a: CGPoint, to b: CGPoint, constrain: Bool) -> Annotation.Shape {
+    private func shape(from a: CGPoint, to b: CGPoint, constrain: Bool, using source: Tool? = nil) -> Annotation.Shape {
         func box() -> CGRect {
             var dx = b.x - a.x, dy = b.y - a.y
             if constrain {
@@ -600,7 +716,7 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
             }
             return CGRect(x: min(a.x, a.x + dx), y: min(a.y, a.y + dy), width: abs(dx), height: abs(dy))
         }
-        switch tool {
+        switch source ?? tool {
         case .arrow:
             guard constrain else { return .arrow(a, b, bend: nil) }
             let step = CGFloat.pi / 4
@@ -626,6 +742,17 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     // MARK: Keyboard
 
     override func keyDown(with event: NSEvent) {
+        if let i = selected, textField == nil, dragStart == nil,
+           event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+           (123...126).contains(event.keyCode) {
+            let step = doc.scale * (event.modifierFlags.contains(.shift) ? 10 : 1)
+            let dx: CGFloat = event.keyCode == 123 ? -step : (event.keyCode == 124 ? step : 0)
+            let dy: CGFloat = event.keyCode == 126 ? -step : (event.keyCode == 125 ? step : 0)
+            pushUndo()
+            doc.annotations[i] = doc.annotations[i].offsetBy(dx: dx, dy: dy)
+            needsDisplay = true
+            return
+        }
         switch event.keyCode {
         case 36, 76: // return, enter
             onDone?()
@@ -658,17 +785,15 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     private func beginText(at p: CGPoint, editing index: Int?) {
         commitText()
         var origin = p, string = ""
-        var style = (color: color, size: size)
+        selected = nil
+        var style = defaults
         if let i = index, case let .text(s, o) = doc.annotations[i].shape {
             origin = o
             string = s
-            style = (doc.annotations[i].color, doc.annotations[i].size)
+            style = doc.annotations[i].style
         }
 
         let field = NSTextField(string: string)
-        field.font = NSFont.systemFont(ofSize: Renderer.fontSize(for: style.size) * doc.scale * zoom, weight: .bold)
-        field.textColor = style.color
-        field.backgroundColor = style.color.contrasting.withAlphaComponent(0.55)
         field.drawsBackground = true
         field.isBordered = false
         field.focusRingType = .none
@@ -682,9 +807,19 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         textOrigin = origin
         textEditingIndex = index
         textStyle = style
-        layoutTextField()
+        updateTextAppearance()
+        onStateChange?()
         window?.makeFirstResponder(field)
         needsDisplay = true
+    }
+
+    private func updateTextAppearance() {
+        guard let field = textField else { return }
+        let color = preview ?? textStyle.color
+        field.textColor = color
+        field.backgroundColor = color.contrasting.withAlphaComponent(0.55)
+        field.font = textStyle.face.font(at: Renderer.fontSize(for: textStyle.size) * doc.scale * zoom)
+        layoutTextField()
     }
 
     private func layoutTextField() {
@@ -714,8 +849,7 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         if let i = index, i < doc.annotations.count {
             var edited = doc.annotations[i]
             edited.shape = .text(s, textOrigin)
-            edited.color = textStyle.color
-            edited.size = textStyle.size
+            edited.style = textStyle
             if s.isEmpty {
                 pushUndo()
                 doc.annotations.remove(at: i)
@@ -725,7 +859,7 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
                 doc.annotations[i] = edited
             }
         } else if !s.isEmpty {
-            add(Annotation(shape: .text(s, textOrigin), color: textStyle.color, size: textStyle.size))
+            add(Annotation(shape: .text(s, textOrigin), style: textStyle))
         }
         needsDisplay = true
     }
@@ -741,5 +875,7 @@ final class CanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         textEditingIndex = nil
         window?.makeFirstResponder(self)
         field.removeFromSuperview()
+        preview = nil
+        onStateChange?()
     }
 }

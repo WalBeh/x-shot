@@ -13,7 +13,8 @@ A small menu-bar app in Swift/AppKit. It has no dependencies, needs no account, 
 - **Short videos**: press V in the capture overlay to record a region, window or screen as a silent MP4 instead.
   Clicks are shown on macOS 15+. Trim it afterwards; the file lands on the clipboard, ready to paste into a chat.
 - **Annotate**: arrow (straight or curved), rectangle, oval, pen, text, highlighter, pixelate, numbered markers,
-  undo/redo. Your last colour and stroke width are remembered.
+  undo/redo. Select an annotation to change its colour, size, line style or font. x-shot remembers
+  your last colour and stroke width.
 - **Clean window shots**: a window is captured on its own, without anything overlapping it and with transparent
   rounded corners. If you like, it sits on a gradient background with margin and shadow, ready for sharing. The
   *Background* checkbox in the editor remembers your choice.
@@ -160,7 +161,22 @@ keeps the whole recording. After ⌃⇧6 there is no preview. The video is silen
 full-screen work is typically 1–3 MB, well under GitHub's 10 MB limit for videos. It is saved next to the screenshots and its file is put on the clipboard, so you
 can paste it straight into Slack or WhatsApp.
 
-Editor keys:
+### Edit annotations
+
+Press `V` and click an annotation. The toolbar shows the controls for that object. Hover over a
+colour to preview it, then click to apply it. Moving away cancels the preview.
+
+- **Lines** — choose XS (1.5 pt), S (3 pt), M (5 pt) or L (8 pt). Arrows, rectangles, ovals and
+  pen strokes can be solid or dashed. Arrowheads stay solid.
+- **Text** — choose Regular, Bold (the default) or Mono. You can also change the font while typing.
+- **Resize** — drag a corner of a selected rectangle or oval. Hold ⇧ to make a square or circle.
+- **Duplicate** — press `V`, then hold ⌥ and drag the object. A copied number gets the next number.
+- **Move** — drag or use the arrow keys for one point at a time. Hold ⇧ for ten points.
+
+Annotations stay editable while the editor is open. Saved images contain the finished pixels.
+
+#### Editor keys
+
 - **Tools:** `V` select/move, `A` arrow, `R` rectangle, `O` oval, `P` pen, `T` text, `H` highlight, `B` pixelate,
   `N` number.
 - **Colours and shapes:** `1`–`6` pick a colour. Shift makes a square, a circle or a 45° arrow.
@@ -203,10 +219,11 @@ macOS 26 SDK), AI naming is compiled in. The framework is weak-linked, so the ap
 signature. With ad-hoc signing every rebuild counts as a new app, so a stable identity, even a self-signed one, saves
 granting the permission again.
 
-**Releases** are built locally. `./build.sh release v0.4.0` makes the universal zip, tags the commit and publishes a
+**Releases** are built locally. `./build.sh release v0.5.0` makes the universal zip, tags the commit and publishes a
 GitHub release with the zip attached. It needs `gh` and a clean working tree, and it asks before tagging and pushing.
 
 **Dev checks:**
+- `tools/test-editor.sh` checks styles, gestures, undo and export in an offscreen editor.
 - `tools/test-chat.sh` tests chat formatting using a private pasteboard.
 - `x-shot --render-test out.png` renders all annotation types.
 - `x-shot --name-test a.png …` runs text recognition and naming.
