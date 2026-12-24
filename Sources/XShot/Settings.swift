@@ -49,7 +49,7 @@ enum Settings {
         set { defaults.set(Palette.colors.firstIndex(of: newValue) ?? 0, forKey: "strokeColor") }
     }
 
-    /// Last chosen stroke width (index into Palette.sizes: S, M, L), kept across captures and launches.
+    /// Last chosen stroke width (index into Palette.sizes: S, M, L, XS), kept across captures and launches.
     static var strokeSize: CGFloat {
         get { Palette.sizes[min(max(defaults.integer(forKey: "strokeSize"), 0), Palette.sizes.count - 1)] }
         set { defaults.set(Palette.sizes.firstIndex(of: newValue) ?? 1, forKey: "strokeSize") }

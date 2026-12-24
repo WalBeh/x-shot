@@ -3,6 +3,8 @@ import AppKit
 enum Tool: String, CaseIterable {
     case select, arrow, rect, ellipse, pen, text, highlight, pixelate, counter
 
+    var hasStroke: Bool { [.arrow, .rect, .ellipse, .pen].contains(self) }
+
     var title: String {
         switch self {
         case .select: L("Select / Move", "Auswählen / Verschieben")
@@ -59,8 +61,9 @@ enum Palette {
         NSColor(srgbRed: 1.00, green: 1.00, blue: 1.00, alpha: 1), // white
     ]
     static let names = [L("Red", "Rot"), L("Yellow", "Gelb"), L("Green", "Grün"), L("Blue", "Blau"), L("Black", "Schwarz"), L("White", "Weiß")]
-    /// Stroke widths in points: S, M, L.
-    static let sizes: [CGFloat] = [3, 5, 8]
+    /// Preserve the stored S/M/L indices from earlier releases.
+    static let sizes: [CGFloat] = [3, 5, 8, 1.5]
+    static let displaySizes = sizes.sorted()
 }
 
 extension NSColor {
@@ -70,6 +73,33 @@ extension NSColor {
     }
 
     var contrasting: NSColor { isLight ? NSColor(white: 0.08, alpha: 1) : .white }
+}
+
+enum TextFace: CaseIterable {
+    case standard, bold, mono
+
+    var title: String {
+        switch self {
+        case .standard: L("Regular", "Standard")
+        case .bold: L("Bold", "Fett")
+        case .mono: "Mono"
+        }
+    }
+
+    func font(at size: CGFloat) -> NSFont {
+        switch self {
+        case .standard: .systemFont(ofSize: size)
+        case .bold: .boldSystemFont(ofSize: size)
+        case .mono: .monospacedSystemFont(ofSize: size, weight: .regular)
+        }
+    }
+}
+
+struct AnnotationStyle: Equatable {
+    var color: NSColor
+    var size: CGFloat
+    var dashed = false
+    var face: TextFace = .bold
 }
 
 /// One annotation. Coordinates are image pixels, origin top-left.
@@ -87,9 +117,20 @@ struct Annotation: Equatable {
     }
 
     var shape: Shape
-    var color: NSColor
-    /// Stroke width in points (multiplied by the image scale when drawn).
-    var size: CGFloat
+    var style: AnnotationStyle
+
+    var tool: Tool {
+        switch shape {
+        case .arrow: .arrow
+        case .rect: .rect
+        case .ellipse: .ellipse
+        case .pen: .pen
+        case .text: .text
+        case .highlight: .highlight
+        case .pixelate: .pixelate
+        case .counter: .counter
+        }
+    }
 
     var isMeaningful: Bool {
         switch shape {
@@ -112,9 +153,9 @@ struct Annotation: Equatable {
             guard let first = points.first else { return .zero }
             return points.reduce(CGRect(origin: first, size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }
         case let .text(s, p):
-            return Renderer.textBounds(s, at: p, size: size, scale: scale)
+            return Renderer.textBounds(s, at: p, style: style, scale: scale)
         case let .counter(_, c):
-            let r = Renderer.counterRadius(size: size, scale: scale)
+            let r = Renderer.counterRadius(size: style.size, scale: scale)
             return CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)
         }
     }
@@ -133,6 +174,12 @@ struct Annotation: Equatable {
         case let .counter(n, c): copy.shape = .counter(n, o(c))
         }
         return copy
+    }
+}
+
+extension Annotation {
+    init(shape: Shape, color: NSColor, size: CGFloat) {
+        self.init(shape: shape, style: AnnotationStyle(color: color, size: size))
     }
 }
 
